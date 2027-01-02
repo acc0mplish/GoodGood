@@ -56,6 +56,8 @@
     "pickTask": "Choose an app or file to run",
     "pickProgram": "Choose a program for the rule",
     "exportHar": "Export traffic as HAR",
+    "exportCa": "Export CA certificate",
+    "caFilter": "CA certificate",
     "saveTrafficBody": "Save traffic body",
     "saveTrafficFrame": "Save traffic frame",
     "harFilter": "HTTP Archive",

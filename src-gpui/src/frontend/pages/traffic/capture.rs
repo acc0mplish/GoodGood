@@ -28,7 +28,7 @@ pub(in crate::frontend) fn clear_on_start_from_settings(settings: &Value) -> boo
 impl Desktop {
     /// Capture settings editor shown under the traffic page strip: storage
     /// limit, clear-on-start and the effect of clearing while paused.
-    pub(in crate::frontend::pages::traffic) fn traffic_capture_panel(
+    pub(in crate::frontend) fn traffic_capture_panel(
         &self,
         status: &Value,
         window: &Window,

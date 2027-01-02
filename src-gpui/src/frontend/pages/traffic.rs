@@ -8,6 +8,11 @@ pub(in crate::frontend) mod capture;
 pub(in crate::frontend) mod sse;
 pub(in crate::frontend) mod ws;
 
+mod compose;
+mod debug;
+mod rewrite;
+pub(in crate::frontend) use debug::TrafficDebugUi;
+
 const ROW_HEIGHT: f32 = 30.;
 const HEADER_HEIGHT: f32 = 26.;
 const METHOD_WIDTH: f32 = 42.;
@@ -59,7 +64,7 @@ pub(in crate::frontend) enum TrafficItem {
     },
 }
 
-fn clock(unix_ms: u64) -> String {
+pub(in crate::frontend) fn clock(unix_ms: u64) -> String {
     let Ok(value) = time::OffsetDateTime::from_unix_timestamp((unix_ms / 1000) as i64) else {
         return String::new();
     };
@@ -152,7 +157,16 @@ fn compare_status(actual: Option<u64>, condition: &str) -> bool {
     }
 }
 
+#[cfg(test)]
 pub(in crate::frontend) fn traffic_matches(row: &Value, query: &str) -> bool {
+    traffic_matches_with(row, query, &std::collections::HashSet::new())
+}
+
+pub(in crate::frontend) fn traffic_matches_with(
+    row: &Value,
+    query: &str,
+    matched_ids: &std::collections::HashSet<u64>,
+) -> bool {
     let query = query.trim();
     if query.is_empty() {
         return true;
@@ -170,6 +184,36 @@ pub(in crate::frontend) fn traffic_matches(row: &Value, query: &str) -> bool {
                 "path" => contains(text(row, "path"), value),
                 "url" => contains(text(row, "url"), value),
                 "type" => contains(text(row, "contentType"), value),
+                "kind" => super::traffic_kind::kind_matches_value(row, value, matched_ids),
+                "dnsms" => compare_number(row["timings"]["dnsMs"].as_u64(), value),
+                "tcpms" => compare_number(row["timings"]["tcpMs"].as_u64(), value),
+                "tlsms" => compare_number(row["timings"]["tlsMs"].as_u64(), value),
+                "sendms" => compare_number(row["timings"]["sendMs"].as_u64(), value),
+                "waitms" => compare_number(row["timings"]["waitMs"].as_u64(), value),
+                "receivems" => compare_number(row["timings"]["receiveMs"].as_u64(), value),
+                "connecttunnelms" => {
+                    compare_number(row["timings"]["connectTunnelMs"].as_u64(), value)
+                }
+                "firstbodyms" => compare_number(row["timings"]["firstBodyMs"].as_u64(), value),
+                "firstwritems" => compare_number(row["timings"]["firstWriteMs"].as_u64(), value),
+                "flushms" => compare_number(row["timings"]["flushMs"].as_u64(), value),
+                "localms" => compare_number(row["timings"]["localMs"].as_u64(), value),
+                "rulems" => compare_number(row["timings"]["ruleMs"].as_u64(), value),
+                "breakpointms" => compare_number(row["timings"]["breakpointMs"].as_u64(), value),
+                "requestbodydonems" => {
+                    compare_number(row["timings"]["requestBodyDoneMs"].as_u64(), value)
+                }
+                "ssefirsteventms" => {
+                    compare_number(row["timings"]["sseFirstEventMs"].as_u64(), value)
+                }
+                "sselastcommentms" => {
+                    compare_number(row["timings"]["sseLastCommentMs"].as_u64(), value)
+                }
+                "websocketclosedat" => {
+                    compare_number(row["timings"]["websocketClosedAt"].as_u64(), value)
+                }
+                "endreason" => super::traffic_timing::end_reason_key(row)
+                    .is_some_and(|reason| reason.eq_ignore_ascii_case(value.trim())),
                 "id" => row["id"]
                     .as_u64()
                     .is_some_and(|id| value.parse::<u64>().is_ok_and(|expected| id == expected)),
@@ -202,7 +246,7 @@ pub(in crate::frontend) fn traffic_matches(row: &Value, query: &str) -> bool {
     true
 }
 
-fn traffic_matches_method(row: &Value, method: &str) -> bool {
+pub(in crate::frontend) fn traffic_matches_method(row: &Value, method: &str) -> bool {
     method.is_empty() || text(row, "method").eq_ignore_ascii_case(method)
 }
 
@@ -220,7 +264,7 @@ pub(in crate::frontend) fn normalize_status_filter(value: &str) -> String {
     }
 }
 
-fn traffic_matches_status(row: &Value, status: &str) -> bool {
+pub(in crate::frontend) fn traffic_matches_status(row: &Value, status: &str) -> bool {
     let status = normalize_status_filter(status);
     if status.is_empty() {
         return true;
@@ -236,42 +280,6 @@ fn traffic_matches_status(row: &Value, status: &str) -> bool {
         .is_some_and(|code| code / 100 == u64::from(class))
 }
 
-/// Normalizes the traffic kind filter to `sse`, `websocket` or empty for all.
-pub(in crate::frontend) fn normalize_kind_filter(value: &str) -> String {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "sse" => "sse".into(),
-        "websocket" | "ws" => "websocket".into(),
-        _ => String::new(),
-    }
-}
-
-pub(in crate::frontend) fn traffic_matches_kind(row: &Value, kind: &str) -> bool {
-    match normalize_kind_filter(kind).as_str() {
-        "sse" => boolean(row, "sse"),
-        "websocket" => boolean(row, "websocket"),
-        _ => true,
-    }
-}
-
-pub(in crate::frontend) fn traffic_filter_indices_kind(
-    rows: &[Value],
-    query: &str,
-    method: &str,
-    status: &str,
-    kind: &str,
-) -> Vec<usize> {
-    rows.iter()
-        .enumerate()
-        .filter(|(_, row)| {
-            traffic_matches(row, query)
-                && traffic_matches_method(row, method)
-                && traffic_matches_status(row, status)
-                && traffic_matches_kind(row, kind)
-        })
-        .map(|(index, _)| index)
-        .collect()
-}
-
 #[cfg(test)]
 pub(in crate::frontend) fn traffic_filter_indices(
     rows: &[Value],
@@ -279,7 +287,15 @@ pub(in crate::frontend) fn traffic_filter_indices(
     method: &str,
     status: &str,
 ) -> Vec<usize> {
-    traffic_filter_indices_kind(rows, query, method, status, "")
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| {
+            traffic_matches(row, query)
+                && traffic_matches_method(row, method)
+                && traffic_matches_status(row, status)
+        })
+        .map(|(index, _)| index)
+        .collect()
 }
 
 /// Methods offered by the filter bar: the usual ones in a fixed order and
@@ -352,24 +368,6 @@ fn waterfall_track(
 
 /// The capture time range covered by the filtered requests, in epoch
 /// milliseconds, used to place every waterfall bar on one scale.
-pub(in crate::frontend) fn traffic_window_kind(
-    rows: &[Value],
-    query: &str,
-    method: &str,
-    status: &str,
-    kind: &str,
-) -> Option<(u64, u64)> {
-    let mut range: Option<(u64, u64)> = None;
-    for index in traffic_filter_indices_kind(rows, query, method, status, kind) {
-        let (start, end) = row_span(&rows[index]);
-        range = Some(match range {
-            Some((low, high)) => (low.min(start), high.max(end)),
-            None => (start, end),
-        });
-    }
-    range
-}
-
 #[cfg(test)]
 pub(in crate::frontend) fn traffic_window(
     rows: &[Value],
@@ -377,7 +375,40 @@ pub(in crate::frontend) fn traffic_window(
     method: &str,
     status: &str,
 ) -> Option<(u64, u64)> {
-    traffic_window_kind(rows, query, method, status, "")
+    traffic_window_with(
+        rows,
+        query,
+        method,
+        status,
+        "",
+        &std::collections::HashSet::new(),
+    )
+}
+
+pub(in crate::frontend) fn traffic_window_with(
+    rows: &[Value],
+    query: &str,
+    method: &str,
+    status: &str,
+    kind: &str,
+    matched_ids: &std::collections::HashSet<u64>,
+) -> Option<(u64, u64)> {
+    let mut range: Option<(u64, u64)> = None;
+    for index in super::traffic_kind::traffic_filter_indices_with(
+        rows,
+        query,
+        method,
+        status,
+        kind,
+        matched_ids,
+    ) {
+        let (start, end) = row_span(&rows[index]);
+        range = Some(match range {
+            Some((low, high)) => (low.min(start), high.max(end)),
+            None => (start, end),
+        });
+    }
+    range
 }
 
 /// The visible request row `key` moves to from `selected`, skipping domain
@@ -420,16 +451,47 @@ pub(in crate::frontend) fn traffic_move_target(
 
 /// Builds the visible list: flat requests, or a domain tree whose collapsed
 /// groups keep only their summary line.
-pub(in crate::frontend) fn traffic_items_kind(
+#[cfg(test)]
+pub(in crate::frontend) fn traffic_items(
+    rows: &[Value],
+    query: &str,
+    method: &str,
+    status: &str,
+    grouped: bool,
+    collapsed: &std::collections::HashSet<String>,
+) -> Vec<TrafficItem> {
+    traffic_items_with(
+        rows,
+        query,
+        method,
+        status,
+        "",
+        &std::collections::HashSet::new(),
+        grouped,
+        collapsed,
+    )
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(in crate::frontend) fn traffic_items_with(
     rows: &[Value],
     query: &str,
     method: &str,
     status: &str,
     kind: &str,
+    matched_ids: &std::collections::HashSet<u64>,
     grouped: bool,
     collapsed: &std::collections::HashSet<String>,
 ) -> Vec<TrafficItem> {
-    let shown = traffic_filter_indices_kind(rows, query, method, status, kind);
+    let shown = super::traffic_kind::traffic_filter_indices_with(
+        rows,
+        query,
+        method,
+        status,
+        kind,
+        matched_ids,
+    );
     if !grouped {
         return shown
             .into_iter()
@@ -483,17 +545,6 @@ pub(in crate::frontend) fn traffic_items_kind(
     items
 }
 
-pub(in crate::frontend) fn traffic_items(
-    rows: &[Value],
-    query: &str,
-    method: &str,
-    status: &str,
-    grouped: bool,
-    collapsed: &std::collections::HashSet<String>,
-) -> Vec<TrafficItem> {
-    traffic_items_kind(rows, query, method, status, "", grouped, collapsed)
-}
-
 fn row_error_key(code: &str) -> Option<&'static str> {
     match code {
         "tlsUnavailable" => Some("connections.traffic.error.tlsUnavailable"),
@@ -516,11 +567,22 @@ fn row_error_key(code: &str) -> Option<&'static str> {
         "replayConnectFailed" => Some("connections.traffic.error.replayConnectFailed"),
         "replayTlsFailed" => Some("connections.traffic.error.replayTlsFailed"),
         "replayResponseFailed" => Some("connections.traffic.error.replayResponseFailed"),
+        "breakpointStopped" => Some("connections.traffic.error.breakpointStopped"),
+        "bodyNotEditable" => Some("connections.traffic.error.bodyNotEditable"),
+        "invalidAction" => Some("connections.traffic.error.invalidAction"),
+        "invalidStatus" => Some("connections.traffic.error.invalidStatus"),
+        "invalidReason" => Some("connections.traffic.error.invalidReason"),
+        "tooManyHeaders" => Some("connections.traffic.error.tooManyHeaders"),
+        "invalidHeader" => Some("connections.traffic.error.invalidHeader"),
+        "headerTooLarge" => Some("connections.traffic.error.headerTooLarge"),
+        "invalidUrl" => Some("connections.traffic.error.invalidUrl"),
+        "invalidMethod" => Some("connections.traffic.error.invalidMethod"),
+        "requestBodyTooLarge" => Some("connections.traffic.error.requestBodyTooLarge"),
         _ => None,
     }
 }
 
-fn error_key(code: &str) -> &'static str {
+pub(in crate::frontend) fn error_key(code: &str) -> &'static str {
     match code {
         "portUnavailable" => "connections.traffic.error.portUnavailable",
         "caUnavailable" => "connections.traffic.error.caUnavailable",
@@ -554,6 +616,9 @@ fn error_key(code: &str) -> &'static str {
         "invalidRules" => "connections.traffic.error.invalidRules",
         "invalidLimit" => "connections.traffic.error.invalidLimit",
         "invalidCaptureLimit" => "connections.traffic.error.invalidCaptureLimit",
+        "exportFailed" => "connections.traffic.error.exportFailed",
+        "folderFailed" => "connections.traffic.error.folderFailed",
+        "checkFailed" => "connections.traffic.error.checkFailed",
         "replay" | "replayFailed" => "connections.traffic.error.failed",
         "replayUnsupported" => "connections.traffic.error.replayUnsupported",
         "replayBodyTooLarge" => "connections.traffic.error.replayBodyTooLarge",
@@ -561,54 +626,61 @@ fn error_key(code: &str) -> &'static str {
         "replayConnectFailed" => "connections.traffic.error.replayConnectFailed",
         "replayTlsFailed" => "connections.traffic.error.replayTlsFailed",
         "replayResponseFailed" => "connections.traffic.error.replayResponseFailed",
+        "breakpointStopped" => "connections.traffic.error.breakpointStopped",
+        "bodyNotEditable" => "connections.traffic.error.bodyNotEditable",
+        "invalidAction" => "connections.traffic.error.invalidAction",
+        "invalidStatus" => "connections.traffic.error.invalidStatus",
+        "invalidReason" => "connections.traffic.error.invalidReason",
+        "tooManyHeaders" => "connections.traffic.error.tooManyHeaders",
+        "invalidHeader" => "connections.traffic.error.invalidHeader",
+        "headerTooLarge" => "connections.traffic.error.headerTooLarge",
+        "invalidUrl" => "connections.traffic.error.invalidUrl",
+        "invalidMethod" => "connections.traffic.error.invalidMethod",
+        "requestBodyTooLarge" => "connections.traffic.error.requestBodyTooLarge",
         _ => "connections.traffic.error.failed",
     }
 }
 
 /// One-line stage summary for a request row, with its largest measured stage.
 fn timings_line(row: &Value) -> Option<String> {
-    let timings = row.get("timings")?;
-    if !timings.is_object() {
-        return None;
+    super::traffic_timing::timings_line(row)
+}
+
+fn compare_number(actual: Option<u64>, condition: &str) -> bool {
+    let condition = condition.trim();
+    if condition.is_empty() {
+        return true;
     }
-    let phases = [
-        ("dnsMs", "dns"),
-        ("tcpMs", "connect"),
-        ("tlsMs", "tls"),
-        ("sendMs", "send"),
-        ("waitMs", "wait"),
-        ("receiveMs", "receive"),
-    ];
-    let mut parts = Vec::new();
-    let mut largest: Option<(&str, u64)> = None;
-    for (field, key) in phases {
-        if let Some(ms) = timings.get(field).and_then(Value::as_u64) {
-            parts.push(format!(
-                "{} {}",
-                label(&format!("connections.traffic.timings.{key}")),
-                duration_ms_text(ms)
-            ));
-            if largest.is_none_or(|(_, best)| ms > best) {
-                largest = Some((key, ms));
-            }
-        }
+    let (op, value) = if let Some(rest) = condition.strip_prefix("!=") {
+        ("!=", rest)
+    } else if let Some(rest) = condition.strip_prefix(">=") {
+        (">=", rest)
+    } else if let Some(rest) = condition.strip_prefix("<=") {
+        ("<=", rest)
+    } else if let Some(rest) = condition.strip_prefix('>') {
+        (">", rest)
+    } else if let Some(rest) = condition.strip_prefix('<') {
+        ("<", rest)
+    } else if let Some(rest) = condition.strip_prefix('=') {
+        ("=", rest)
+    } else {
+        ("=", condition)
+    };
+    let Ok(expected) = value.trim().parse::<u64>() else {
+        return false;
+    };
+    match actual {
+        Some(actual) => match op {
+            "=" => actual == expected,
+            "!=" => actual != expected,
+            ">=" => actual >= expected,
+            "<=" => actual <= expected,
+            ">" => actual > expected,
+            "<" => actual < expected,
+            _ => false,
+        },
+        None => op == "!=",
     }
-    if timings["reusedConnection"].as_bool() == Some(true) {
-        parts.push(label("connections.traffic.timings.reused"));
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    let mut line = parts.join(" · ");
-    if let Some((key, ms)) = largest {
-        line.push_str(" · ");
-        line.push_str(&tr!(
-            "connections.traffic.timings.bottleneck",
-            phase = label(&format!("connections.traffic.timings.{key}")),
-            value = duration_ms_text(ms)
-        ));
-    }
-    Some(line)
 }
 
 fn finding_detail(finding: &Value) -> String {
@@ -616,14 +688,29 @@ fn finding_detail(finding: &Value) -> String {
     let count = finding["count"].as_u64().unwrap_or(0);
     let params = &finding["params"];
     match kind {
-        "connectionFailed" | "tlsFailed" => finding["error"]
-            .as_str()
-            .map(|code| {
-                row_error_key(code)
-                    .map(label)
-                    .unwrap_or_else(|| code.to_owned())
-            })
-            .unwrap_or_else(|| label("connections.traffic.error.failed")),
+        "connectionFailed" | "tlsFailed" => {
+            let message = finding["error"]
+                .as_str()
+                .map(|code| {
+                    row_error_key(code)
+                        .map(label)
+                        .unwrap_or_else(|| code.to_owned())
+                })
+                .unwrap_or_else(|| label("connections.traffic.error.failed"));
+            match finding["params"]["endReason"]
+                .as_str()
+                .filter(|reason| !reason.is_empty())
+            {
+                Some(reason) => format!(
+                    "{message} · {}",
+                    tr!(
+                        "connections.traffic.endReason.detail",
+                        reason = label(&format!("connections.traffic.endReason.{reason}"))
+                    )
+                ),
+                None => message,
+            }
+        }
         "serverError" => tr!(
             "connections.traffic.diagnosis.detail.serverError",
             count = count
@@ -752,7 +839,7 @@ fn url_highlights(url: &str, p: &Palette) -> Vec<(Range<usize>, HighlightStyle)>
         .collect()
 }
 
-fn address_of(status: &Value) -> String {
+pub(in crate::frontend) fn address_of(status: &Value) -> String {
     let address = text(status, "address");
     if address.is_empty() {
         format!("127.0.0.1:{}", goodgood_app::traffic::DEFAULT_PORT)
@@ -776,7 +863,7 @@ fn status_label(row: &Value) -> String {
     }
 }
 
-fn duration_ms_text(milliseconds: u64) -> String {
+pub(in crate::frontend) fn duration_ms_text(milliseconds: u64) -> String {
     if milliseconds < 1000 {
         format!("{milliseconds} ms")
     } else if milliseconds < 60_000 {
@@ -1221,9 +1308,11 @@ impl Desktop {
                 );
             }
         }
+        self.traffic_debug_arrived(&value, window, cx);
         cx.notify();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn traffic_toolbar(
         &self,
         methods: &[String],
@@ -1318,6 +1407,30 @@ impl Desktop {
                 None,
             ));
         }
+        let mut kind_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(4.))
+            .child(group_label(label("connections.traffic.kindFilter.label")))
+            .child(chip(
+                "traffic-kind-filter-all".into(),
+                label("connections.traffic.kindFilter.all"),
+                kind.is_empty(),
+                "kind",
+                json!(""),
+                None,
+            ));
+        for item in ["api", "sse", "ws", "error", "matched", "static", "document"] {
+            kind_row = kind_row.child(chip(
+                format!("traffic-kind-filter-{item}"),
+                label(&format!("connections.traffic.kindFilter.{item}")),
+                kind.eq_ignore_ascii_case(item),
+                "kind",
+                json!(item),
+                None,
+            ));
+        }
         let mut status_row = div()
             .flex()
             .flex_wrap()
@@ -1387,33 +1500,6 @@ impl Desktop {
                 Some(icon),
             ));
         }
-        let mut kind_row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(4.))
-            .child(group_label(label("connections.traffic.filterKind")))
-            .child(chip(
-                "traffic-kind-filter-all".into(),
-                label("connections.traffic.kind.all"),
-                kind.is_empty(),
-                "kind",
-                json!(""),
-                None,
-            ));
-        for (value, label_key) in [
-            ("sse", "connections.traffic.kind.sse"),
-            ("websocket", "connections.traffic.kind.websocket"),
-        ] {
-            kind_row = kind_row.child(chip(
-                format!("traffic-kind-filter-{value}"),
-                label(label_key),
-                kind == value,
-                "kind",
-                json!(value),
-                None,
-            ));
-        }
         div()
             .flex_shrink_0()
             .flex()
@@ -1424,8 +1510,8 @@ impl Desktop {
             .border_b_1()
             .border_color(p.stroke)
             .child(methods_row)
-            .child(status_row)
             .child(kind_row)
+            .child(status_row)
             .into_any_element()
     }
 
@@ -2211,35 +2297,46 @@ impl Desktop {
         } else {
             self.traffic_address(cx)
         };
-        let ca_ready = boolean(&status, "caReady");
         let ca_trusted = boolean(&status, "caTrusted");
         let ca_path = text(&status, "caPath");
-        let count = status["count"].as_u64().unwrap_or(0);
-        let max_rows = status["max_rows"].as_u64().unwrap_or(400);
         let method_filter = self.traffic_method.clone();
         let status_filter = self.traffic_status_class.clone();
         let kind_filter = self.traffic_kind.clone();
         let grouped = self.traffic_grouped;
         let collapsed = self.traffic_collapsed.clone();
+        let matched_ids = super::traffic_kind::diagnosis_matched_ids(&self.traffic_diagnosis);
         let filtered = !self.query.trim().is_empty()
             || !method_filter.is_empty()
             || !status_filter.is_empty()
             || !kind_filter.is_empty();
-        let shown = traffic_items_kind(
+        let shown = super::traffic_kind::traffic_items_with(
             &self.traffic_rows,
             &self.query,
             &method_filter,
             &status_filter,
             &kind_filter,
+            &matched_ids,
             grouped,
             &collapsed,
         );
-        let window_range = traffic_window_kind(
+        let shown_count = super::traffic_kind::traffic_filter_indices_with(
             &self.traffic_rows,
             &self.query,
             &method_filter,
             &status_filter,
             &kind_filter,
+            &matched_ids,
+        )
+        .len();
+        let total_rows = self.traffic_rows.len();
+        let hidden_count = total_rows.saturating_sub(shown_count);
+        let window_range = traffic_window_with(
+            &self.traffic_rows,
+            &self.query,
+            &method_filter,
+            &status_filter,
+            &kind_filter,
+            &matched_ids,
         )
         .unwrap_or((0, 1));
         let methods = traffic_methods(&self.traffic_rows, &method_filter);
@@ -2252,214 +2349,9 @@ impl Desktop {
             .collect();
         let all_collapsed = !hosts.is_empty() && hosts.iter().all(|host| collapsed.contains(host));
 
-        // Page strip: whether the proxy runs, where it listens, certificate
-        // trust and the count, with errors over them.
-        let mut strip = div()
-            .flex_shrink_0()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(p.stroke);
-        strip = strip
-            .child(self.state_pill(
-                label(if running {
-                    "connections.traffic.running"
-                } else {
-                    "connections.traffic.stopped"
-                }),
-                if running { "ok" } else { "off" },
-            ))
-            .child(if running {
-                div()
-                    .font_family(theme::mono_font(cx))
-                    .text_size(theme::font(12.))
-                    .text_color(p.ink)
-                    .child(address.clone())
-                    .into_any_element()
-            } else if let Some(input) = self.forms.get("trafficPort").cloned() {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .text_size(theme::font(12.))
-                    .text_color(p.muted)
-                    .child(div().child("127.0.0.1:"))
-                    .child(div().w(px(76.)).child(self.text_field(
-                        &input,
-                        widgets::input(&input),
-                        widgets::Field::Boxed,
-                        label("connections.traffic.port").into(),
-                        true,
-                        window,
-                        cx,
-                    )))
-                    .into_any_element()
-            } else {
-                div()
-                    .font_family(theme::mono_font(cx))
-                    .text_size(theme::font(12.))
-                    .text_color(p.ink)
-                    .child(address.clone())
-                    .into_any_element()
-            })
-            .child(
-                self.btn_small(
-                    "traffic-copy-address",
-                    label("connections.traffic.copyAddress"),
-                    Some("CopyIcon"),
-                    widgets::Tone::Ghost,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let address = this.traffic_address(cx);
-                    this.act(
-                        Action::Copy(address, "connections.copied.address"),
-                        window,
-                        cx,
-                    );
-                })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .text_size(theme::font(12.))
-                    .text_color(if ca_trusted {
-                        p.network
-                    } else if ca_ready {
-                        p.io
-                    } else {
-                        p.danger
-                    })
-                    .child(
-                        theme::icon(
-                            if ca_trusted {
-                                "ShieldIcon"
-                            } else {
-                                "WarningIcon"
-                            },
-                            if ca_trusted {
-                                p.network
-                            } else if ca_ready {
-                                p.io
-                            } else {
-                                p.danger
-                            },
-                        )
-                        .size(px(13.))
-                        .flex_shrink_0(),
-                    )
-                    .child(label(if ca_trusted {
-                        "connections.traffic.caTrusted"
-                    } else if ca_ready {
-                        "connections.traffic.caInstallHint"
-                    } else {
-                        "connections.traffic.caUnavailable"
-                    })),
-            )
-            .child(
-                div()
-                    .ml_auto()
-                    .text_size(theme::font(12.))
-                    .text_color(p.muted)
-                    .child(tr!(
-                        "connections.traffic.count",
-                        count = count,
-                        total = max_rows
-                    )),
-            );
-        if boolean(&status, "paused") {
-            strip = strip.child(self.state_pill(label("connections.traffic.paused"), "warn"));
-            let last = status["lastRecordedAt"].as_u64();
-            strip = strip.child(div().text_size(theme::font(12.)).text_color(p.io).child(
-                match last {
-                    Some(time) => {
-                        tr!("connections.traffic.lastRecorded", time = clock(time))
-                    }
-                    None => label("connections.traffic.noRecorded"),
-                },
-            ));
-        }
-        if running {
-            let paused = boolean(&status, "paused");
-            strip = strip.child(
-                self.btn_small(
-                    "traffic-pause",
-                    label(if paused {
-                        "connections.traffic.resume"
-                    } else {
-                        "connections.traffic.pause"
-                    }),
-                    Some(if paused { "PlayIcon" } else { "PauseIcon" }),
-                    if paused {
-                        widgets::Tone::Accent
-                    } else {
-                        widgets::Tone::Ghost
-                    },
-                )
-                .inert(self.traffic_busy)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.act(Action::Traffic("pause".into(), Value::Null), window, cx);
-                })),
-            );
-        }
-        strip = strip.child(
-            self.btn_small(
-                "traffic-capture-settings",
-                label("connections.traffic.capture.title"),
-                Some("SettingsIcon"),
-                if self.traffic_capture_open {
-                    widgets::Tone::Accent
-                } else {
-                    widgets::Tone::Ghost
-                },
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.act(
-                    Action::Traffic("captureToggle".into(), Value::Null),
-                    window,
-                    cx,
-                );
-            })),
-        );
-        if status["dropped"].as_u64().unwrap_or(0) > 0 {
-            strip = strip.child(
-                div()
-                    .text_size(theme::font(12.))
-                    .text_color(p.io)
-                    .child(tr!(
-                        "connections.traffic.trimmed",
-                        limit = max_rows,
-                        dropped = status["dropped"].as_u64().unwrap_or(0)
-                    )),
-            );
-        }
-        if running && let Some(requested) = status["fallbackFrom"].as_u64() {
-            strip = strip.child(
-                div()
-                    .w_full()
-                    .text_size(theme::font(12.))
-                    .text_color(p.io)
-                    .child(tr!(
-                        "connections.traffic.portFallback",
-                        requested = requested,
-                        port = status["port"].as_u64().unwrap_or(0)
-                    )),
-            );
-        }
-        if let Some(error) = &self.traffic_error {
-            strip = strip.child(
-                div()
-                    .w_full()
-                    .text_size(theme::font(12.))
-                    .text_color(p.danger)
-                    .child(label(error_key(error))),
-            );
-        }
+        // Shared capture status strip: proxy, address, CA trust, count and
+        // pause or pending state, with errors over them.
+        let strip = self.capture_status_strip(window, cx);
 
         // The request list: flat or a domain tree with waterfall bars, newest
         // first and narrowed by the search box and method filter.
@@ -2495,6 +2387,7 @@ impl Desktop {
             let rows = self.traffic_rows.clone();
             let entries = Arc::new(shown.clone());
             let collapsed = collapsed.clone();
+            let matched_ids = Arc::new(matched_ids.clone());
             let selected = self.traffic_selected;
             let compare = self.traffic_compare;
             let owner = cx.entity().downgrade();
@@ -2715,7 +2608,6 @@ impl Desktop {
                                     let menu_view = owner.clone();
                                     let menu_host = text(row, "host").to_owned();
                                     let menu_url = text(row, "url").to_owned();
-                                    let menu_method = method.clone();
                                     let compare_menu = match compare {
                                         Some(current) if current == id => {
                                             label("connections.traffic.compareClear")
@@ -2760,12 +2652,8 @@ impl Desktop {
                                                         MenuItem::new(
                                                             label("connections.traffic.replay"),
                                                             Action::Traffic(
-                                                                "replay".into(),
-                                                                json!({
-                                                                    "id": id,
-                                                                    "method": menu_method.clone(),
-                                                                    "url": menu_url.clone(),
-                                                                }),
+                                                                "composeFrom".into(),
+                                                                json!({"id": id}),
                                                             ),
                                                         )
                                                         .icon("RefreshIcon"),
@@ -2834,6 +2722,10 @@ impl Desktop {
                                                 .truncate()
                                                 .child(method),
                                         )
+                                        .when_some(
+                                            debug::traffic_debug_badge(row, &p),
+                                            |line, badge| line.child(badge),
+                                        )
                                         .child(
                                             div()
                                                 .flex_1()
@@ -2847,6 +2739,12 @@ impl Desktop {
                                                             .with_highlights(highlights),
                                                     ),
                                                 )
+                                                .child(super::traffic_kind::traffic_badges(
+                                                    row,
+                                                    &matched_ids,
+                                                    id,
+                                                    &p,
+                                                ))
                                                 .child(
                                                     gpui_kit::base::Button::new((
                                                         "traffic-row-copy",
@@ -2985,6 +2883,48 @@ impl Desktop {
                 )
                 .into_any_element()
         };
+        let count_notice = filtered.then(|| {
+            div()
+                .flex_shrink_0()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .border_b_1()
+                .border_color(p.stroke)
+                .bg(p.accent.opacity(0.08))
+                .text_size(theme::font(11.))
+                .text_color(p.muted)
+                .child(tr!(
+                    "connections.traffic.filter.count",
+                    total = total_rows,
+                    shown = shown_count
+                ))
+                .when(hidden_count > 0, |d| {
+                    d.child(tr!(
+                        "connections.traffic.filter.hidden",
+                        hidden = hidden_count
+                    ))
+                })
+                .child(
+                    self.btn_small(
+                        "traffic-clear-filters",
+                        label("connections.traffic.filter.clear"),
+                        Some("CloseIcon"),
+                        widgets::Tone::Ghost,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.act(
+                            Action::Traffic("clearFilters".into(), Value::Null),
+                            window,
+                            cx,
+                        );
+                    })),
+                )
+                .into_any_element()
+        });
         let left = div()
             .flex_1()
             .min_w_0()
@@ -2992,6 +2932,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .child(toolbar)
+            .when_some(count_notice, |d, notice| d.child(notice))
             .child(list);
 
         let wide = self.traffic_wide(window);
@@ -3010,6 +2951,7 @@ impl Desktop {
         let guide = self
             .traffic_guide
             .then(|| self.traffic_guide_panel(&address, running, ca_trusted, cx));
+        let debug_bar = self.traffic_debug_bar(cx);
         let mut panel = div()
             .flex_1()
             .min_h_0()
@@ -3025,9 +2967,13 @@ impl Desktop {
             .rounded(px(8.))
             .overflow_hidden()
             .bg(p.layer)
-            .child(strip);
+            .child(strip)
+            .child(debug_bar);
         if self.traffic_capture_open {
             panel = panel.child(self.traffic_capture_panel(&status, window, cx));
+        }
+        if let Some(debug_view) = self.traffic_debug_view(window, cx) {
+            panel = panel.child(debug_view);
         }
         if let Some(diagnosis_panel) = self.traffic_diagnosis_panel(window, cx) {
             panel = panel.child(diagnosis_panel);
@@ -3077,7 +3023,7 @@ impl Desktop {
 
     /// How a browser or app reaches the capture proxy, shown above the list
     /// until the user hides it from the page bar.
-    fn traffic_guide_panel(
+    pub(in crate::frontend) fn traffic_guide_panel(
         &self,
         address: &str,
         running: bool,
@@ -3751,8 +3697,12 @@ impl Desktop {
                     widgets::Tone::Ghost,
                 )
                 .inert(self.traffic_replaying)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.act(Action::Traffic("replay".into(), Value::Null), window, cx);
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(
+                        Action::Traffic("composeFrom".into(), json!({"id": selected_id})),
+                        window,
+                        cx,
+                    );
                 })),
             )
             .child(
@@ -3785,6 +3735,8 @@ impl Desktop {
                     );
                 })),
             );
+        let matched_ids = super::traffic_kind::diagnosis_matched_ids(&self.traffic_diagnosis);
+        let row_id = summary["id"].as_u64().unwrap_or(0);
         let mut head =
             div()
                 .flex_shrink_0()
@@ -3814,6 +3766,12 @@ impl Desktop {
                                 .text_color(color)
                                 .child(status_label(summary)),
                         )
+                        .child(super::traffic_kind::traffic_badges(
+                            summary,
+                            &matched_ids,
+                            row_id,
+                            &p,
+                        ))
                         .child(div().text_size(theme::font(12.)).text_color(p.muted).child(
                             format!(
                                 "{} · {} · {}",
@@ -3831,13 +3789,22 @@ impl Desktop {
                         .whitespace_normal()
                         .child(StyledText::new(url).with_highlights(highlights)),
                 );
-        if let Some(line) = timings_line(summary) {
+        if let Some(block) = super::traffic_timing::timing_detail_block(summary, &p, cx) {
+            head = head.child(block);
+        }
+        if let Some(reason) = super::traffic_timing::end_reason_key(summary) {
             head = head.child(
                 div()
                     .text_size(theme::font(11.))
-                    .font_family(theme::mono_font(cx))
-                    .text_color(p.muted)
-                    .child(line),
+                    .text_color(if super::traffic_timing::end_reason_is_failure(&reason) {
+                        p.danger
+                    } else {
+                        p.muted
+                    })
+                    .child(tr!(
+                        "connections.traffic.endReason.detail",
+                        reason = label(&format!("connections.traffic.endReason.{reason}"))
+                    )),
             );
         }
         if let Some(error) = summary["error"].as_str().filter(|e| !e.is_empty()) {
@@ -3859,6 +3826,9 @@ impl Desktop {
                 .filter(|value| value.is_object())
         {
             head = head.child(self.traffic_sse_summary_line(sse, cx));
+        }
+        if let Some(info) = self.traffic_debug_detail_info(summary, cx) {
+            head = head.child(info);
         }
         head.into_any_element()
     }
@@ -4469,12 +4439,12 @@ impl Desktop {
 mod tests {
     use super::{
         DETAIL_MIN_WIDTH, TrafficItem, UrlPart, address_port, cookies_of, duration_ms_text,
-        normalize_kind_filter, normalize_status_filter, pretty_json, query_pairs, shell_quote,
-        traffic_curl, traffic_detail_upper, traffic_filter_indices, traffic_filter_indices_kind,
-        traffic_hide_host_query, traffic_items, traffic_items_kind, traffic_methods,
-        traffic_move_target, traffic_replay_preview, traffic_replay_safe, traffic_wide_at,
-        traffic_window, type_text, url_parts,
+        normalize_status_filter, pretty_json, query_pairs, shell_quote, traffic_curl,
+        traffic_detail_upper, traffic_filter_indices, traffic_hide_host_query, traffic_items,
+        traffic_methods, traffic_move_target, traffic_replay_preview, traffic_replay_safe,
+        traffic_wide_at, traffic_window, type_text, url_parts,
     };
+    use crate::frontend::pages::traffic_kind;
     use serde_json::json;
     use std::collections::HashSet;
 
@@ -4904,24 +4874,34 @@ mod tests {
             json!({"id": 2, "method": "GET", "host": "a.test", "path": "/events", "time": 2, "status": 200, "sse": true, "contentType": "text/event-stream"}),
             json!({"id": 3, "method": "GET", "host": "a.test", "path": "/ws", "time": 3, "status": 101, "websocket": true}),
         ];
-        assert_eq!(normalize_kind_filter(" SSE "), "sse");
-        assert_eq!(normalize_kind_filter("ws"), "websocket");
-        assert_eq!(normalize_kind_filter("all"), "");
+        assert_eq!(traffic_kind::normalize_kind_filter(" SSE "), "sse");
+        assert_eq!(traffic_kind::normalize_kind_filter("ws"), "ws");
+        assert_eq!(traffic_kind::normalize_kind_filter("all"), "");
+        let matched = HashSet::new();
         assert_eq!(
-            traffic_filter_indices_kind(&rows, "", "", "", "sse"),
+            traffic_kind::traffic_filter_indices_with(&rows, "", "", "", "sse", &matched),
             vec![1]
         );
         assert_eq!(
-            traffic_filter_indices_kind(&rows, "", "", "", "websocket"),
+            traffic_kind::traffic_filter_indices_with(&rows, "", "", "", "ws", &matched),
             vec![2]
         );
         assert_eq!(
-            traffic_filter_indices_kind(&rows, "", "", "", ""),
+            traffic_kind::traffic_filter_indices_with(&rows, "", "", "", "", &matched),
             vec![0, 1, 2]
         );
         assert_eq!(type_text(&rows[1]), "SSE");
         assert_eq!(type_text(&rows[2]), "WS");
-        let items = traffic_items_kind(&rows, "", "", "", "sse", false, &HashSet::new());
+        let items = traffic_kind::traffic_items_with(
+            &rows,
+            "",
+            "",
+            "",
+            "sse",
+            &matched,
+            false,
+            &HashSet::new(),
+        );
         assert_eq!(
             items,
             vec![TrafficItem::Row {

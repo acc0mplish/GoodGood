@@ -1036,6 +1036,31 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "traffic_breakpoint_detail" => Ok(serde_json::to_value(
+            crate::commands::traffic_breakpoint_detail(host.state(), argument::<u64>(&args, "id")?),
+        )
+        .expect("serializable command response")),
+        "resolve_traffic_breakpoint" => crate::commands::resolve_traffic_breakpoint(
+            host.state(),
+            argument::<u64>(&args, "id")?,
+            argument::<goodgood_app::traffic::BreakpointResolve>(&args, "resolve")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_traffic_breakpoints" => crate::commands::set_traffic_breakpoints(
+            host.state(),
+            host.state(),
+            argument::<serde_json::Value>(&args, "rules")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_traffic_rewrites" => crate::commands::set_traffic_rewrites(
+            host.state(),
+            host.state(),
+            argument::<serde_json::Value>(&args, "groups")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "stop_traffic" => Ok(
             serde_json::to_value(crate::commands::stop_traffic(host.state()))
                 .expect("serializable command response"),
@@ -1104,6 +1129,17 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
                 .map(|value| serde_json::to_value(value).expect("serializable command response"))
                 .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
         }
+        "send_traffic_request" => crate::commands::send_traffic_request(
+            host.state(),
+            argument::<goodgood_app::traffic::ReplayRequest>(&args, "request")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "traffic_replay_draft" => Ok(serde_json::to_value(crate::commands::traffic_replay_draft(
+            host.state(),
+            argument::<u64>(&args, "id")?,
+        ))
+        .expect("serializable command response")),
         "diff_traffic" => crate::commands::diff_traffic(
             host.state(),
             host.state(),
@@ -1133,6 +1169,16 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "install_traffic_ca" => crate::commands::install_traffic_ca(host.state())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "check_traffic_ca" => Ok(serde_json::to_value(crate::commands::check_traffic_ca(
+            host.state(),
+        ))
+        .expect("serializable command response")),
+        "export_traffic_ca" => crate::commands::export_traffic_ca(host.state())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "open_traffic_ca_folder" => crate::commands::open_traffic_ca_folder(host.state())
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "close_connection" => crate::commands::close_connection(

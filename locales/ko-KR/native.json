@@ -53,6 +53,8 @@
     "pickTask": "실행할 앱 또는 파일 선택",
     "pickProgram": "규칙에 지정할 프로그램 선택",
     "exportHar": "트래픽 HAR 내보내기",
+    "exportCa": "CA 인증서 내보내기",
+    "caFilter": "CA 인증서",
     "saveTrafficBody": "트래픽 본문 저장",
     "saveTrafficFrame": "트래픽 프레임 저장",
     "harFilter": "HTTP Archive",

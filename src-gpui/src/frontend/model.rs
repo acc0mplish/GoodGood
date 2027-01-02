@@ -1333,6 +1333,9 @@ fn group_rows(
                 }
                 let mut row = Row::labeled(first.clone(), 0, label, detail);
                 row.key = scoped(key);
+                // Like Windows Task Manager, a group row names how many
+                // processes it covers; its measurements are the sum of all.
+                row.title = format!("{}({})", row.title, members.len());
                 // Every member counts, also those a search leaves out.
                 row.gpu = Some(gpu_usage::aggregate(
                     members.iter().map(|p| GpuUsage::of_process(p)),
@@ -1501,9 +1504,19 @@ fn tree_rows(
     let mut children: HashMap<String, Vec<&Value>> = HashMap::new();
     let mut roots = Vec::new();
     for p in processes.iter().filter(visible_process).copied() {
-        match parent_of(p, &by_pid) {
-            Some(parent) => children.entry(identity(parent)).or_default().push(p),
-            None => roots.push(p),
+        let parent = parent_of(p, &by_pid);
+        // Task Manager keeps an app with its own window at the top level and
+        // does not nest services under the service manager. Their own
+        // children stay below them, so each group adds up as one branch.
+        let detached = parent.is_some_and(|parent| {
+            (boolean(p, "appWindow") && application_key(parent) != application_key(p))
+                || text(parent, "name").eq_ignore_ascii_case("services.exe")
+        });
+        match parent {
+            Some(parent) if !detached => {
+                children.entry(identity(parent)).or_default().push(p);
+            }
+            _ => roots.push(p),
         }
     }
     let mut visible = HashSet::new();
@@ -1558,17 +1571,21 @@ fn tree_rows(
                     row
                 })
                 .collect();
-            if self.subtree_sums {
-                for row in &mut level {
-                    if row.expandable && !row.expanded {
-                        let mut members = vec![row.raw.clone()];
-                        collect_branch(self.children, &row.key, &mut HashSet::new(), &mut members);
-                        if members.len() > 1 {
-                            row.gpu = Some(gpu_usage::aggregate(
-                                members.iter().map(GpuUsage::of_process),
-                            ));
-                            row.sum_members = Some(members);
-                        }
+            for row in &mut level {
+                if !row.expandable {
+                    continue;
+                }
+                let mut members = vec![row.raw.clone()];
+                collect_branch(self.children, &row.key, &mut HashSet::new(), &mut members);
+                if members.len() > 1 {
+                    // The count names the branch, as Windows Task Manager
+                    // does for apps and service groups, expanded or folded.
+                    row.title = format!("{}({})", row.title, members.len());
+                    if self.subtree_sums {
+                        row.gpu = Some(gpu_usage::aggregate(
+                            members.iter().map(GpuUsage::of_process),
+                        ));
+                        row.sum_members = Some(members);
                     }
                 }
             }
@@ -4266,17 +4283,113 @@ mod tests {
         let rows = process_rows(&processes, options(true, &empty, &empty, &hosted));
         assert_eq!(pids(&rows), [1]);
         assert!(rows[0].subtree_sum());
+        assert_eq!(rows[0].title, "root.exe(3)");
         assert_eq!(rows[0].metric("cpu"), Some(14.));
         assert_eq!(rows[0].metric("mem"), Some(600.));
         let off = process_rows(&processes, options(false, &empty, &empty, &hosted));
+        assert_eq!(off[0].title, "root.exe(3)");
         assert_eq!(off[0].metric("cpu"), Some(2.));
         let opened: HashSet<String> = [identity(&processes[0])].into_iter().collect();
         let expanded = process_rows(&processes, options(true, &opened, &empty, &hosted));
         assert_eq!(pids(&expanded), [1, 2]);
-        assert!(!expanded[0].subtree_sum());
-        assert_eq!(expanded[0].metric("cpu"), Some(2.));
+        assert!(expanded[0].subtree_sum());
+        assert_eq!(expanded[0].title, "root.exe(3)");
+        assert_eq!(expanded[0].metric("cpu"), Some(14.));
         assert!(expanded[1].subtree_sum());
+        assert_eq!(expanded[1].title, "child.exe(2)");
         assert_eq!(expanded[1].metric("cpu"), Some(12.));
+    }
+
+    #[test]
+    fn tree_groups_apps_and_services_as_separate_branches() {
+        let processes = vec![
+            json!({"pid":1,"ppid":0,"createTime":1,"name":"explorer.exe","path":"C:/Windows/explorer.exe","appWindow":true,"cpu":1.0,"privateWs":10}),
+            json!({"pid":2,"ppid":1,"createTime":2,"name":"msedge.exe","description":"Microsoft Edge","path":"C:/Edge/msedge.exe","appWindow":true,"cpu":2.0,"privateWs":100}),
+            json!({"pid":3,"ppid":2,"createTime":3,"name":"msedge.exe","description":"Microsoft Edge","path":"C:/Edge/msedge.exe","cpu":3.0,"privateWs":200}),
+            json!({"pid":4,"ppid":0,"createTime":1,"name":"services.exe","path":"C:/Windows/services.exe","windowsProcess":true,"cpu":0.1,"privateWs":5}),
+            json!({"pid":5,"ppid":4,"createTime":2,"name":"vmcompute.exe","description":"Hyper-V 호스트 계산 서비스","path":"C:/Windows/vmcompute.exe","cpu":4.0,"privateWs":300}),
+            json!({"pid":6,"ppid":5,"createTime":3,"name":"vmwp.exe","path":"C:/Windows/vmwp.exe","cpu":5.0,"privateWs":400}),
+            json!({"pid":7,"ppid":6,"createTime":4,"name":"vmmemWSL","path":"","cpu":6.0,"privateWs":500}),
+        ];
+        let empty = HashSet::new();
+        let hosted = HashMap::new();
+        let options = ProcessOptions {
+            mode: "tree",
+            query: "",
+            sort: "pid",
+            descending: false,
+            expanded: &empty,
+            tree_expanded: &empty,
+            tree_folded: &empty,
+            tree_depth: 0,
+            subtree_sums: true,
+            sections: &empty,
+            hosted: &hosted,
+            visibility: None,
+            users: None,
+            user_folds: &empty,
+            pinned: &empty,
+            pinned_only: false,
+            conditions: None,
+            open: true,
+        };
+        let rows = process_rows(&processes, options);
+        assert_eq!(pids(&rows), [1, 2, 3, 4, 5, 6, 7]);
+        let find = |title: &str| {
+            rows.iter()
+                .find(|row| row.title.starts_with(title))
+                .unwrap()
+        };
+        let explorer = find("explorer.exe");
+        assert!(!explorer.expandable);
+        assert_eq!(explorer.metric("cpu"), Some(1.));
+        let edge = find("Microsoft Edge");
+        assert_eq!(edge.title, "Microsoft Edge(2)");
+        assert_eq!(edge.metric("cpu"), Some(5.));
+        assert_eq!(edge.metric("mem"), Some(300.));
+        let services = find("services.exe");
+        assert!(!services.expandable);
+        let hyper_v = find("Hyper-V 호스트 계산 서비스");
+        assert_eq!(hyper_v.title, "Hyper-V 호스트 계산 서비스(3)");
+        assert_eq!(hyper_v.metric("cpu"), Some(15.));
+        assert_eq!(hyper_v.metric("mem"), Some(1200.));
+    }
+
+    #[test]
+    fn app_groups_name_their_process_count() {
+        let processes = vec![
+            json!({"pid":2,"ppid":1,"createTime":2,"name":"msedge.exe","description":"Microsoft Edge","path":"C:/Edge/msedge.exe","cpu":2.0,"privateWs":100}),
+            json!({"pid":3,"ppid":2,"createTime":3,"name":"msedge.exe","description":"Microsoft Edge","path":"C:/Edge/msedge.exe","cpu":3.0,"privateWs":200}),
+        ];
+        let empty = HashSet::new();
+        let hosted = HashMap::new();
+        let rows = process_rows(
+            &processes,
+            ProcessOptions {
+                mode: "apps",
+                query: "",
+                sort: "pid",
+                descending: false,
+                expanded: &empty,
+                tree_expanded: &empty,
+                tree_folded: &empty,
+                tree_depth: 0,
+                subtree_sums: true,
+                sections: &empty,
+                hosted: &hosted,
+                visibility: None,
+                users: None,
+                user_folds: &empty,
+                pinned: &empty,
+                pinned_only: false,
+                conditions: None,
+                open: false,
+            },
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "Microsoft Edge(2)");
+        assert_eq!(rows[0].metric("cpu"), Some(5.));
+        assert_eq!(rows[0].metric("mem"), Some(300.));
     }
 
     #[test]

@@ -853,7 +853,7 @@ impl Desktop {
                 return;
             }
             model::TREE_SUBTREE_SUM => {
-                self.prefs.set(key, value.as_bool().unwrap_or(false));
+                self.prefs.set(key, value.as_bool().unwrap_or(true));
                 self.rebuild_rows(false, cx);
                 cx.notify();
                 return;

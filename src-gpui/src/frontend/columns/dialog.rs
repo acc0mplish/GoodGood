@@ -100,7 +100,7 @@ impl Desktop {
                         .disabled(disabled),
                 );
             }
-            let sums = self.prefs.get::<bool>(model::TREE_SUBTREE_SUM, false);
+            let sums = self.prefs.get::<bool>(model::TREE_SUBTREE_SUM, true);
             items.push(
                 MenuItem::new(
                     label("processes.tree.subtreeSum"),

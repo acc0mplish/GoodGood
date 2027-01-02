@@ -340,7 +340,7 @@
     "collapseAll": "Collapse all",
     "subtreeSum": "Show subtree totals",
     "sumBadge": "Sum",
-    "sumHint": "The values add up this process and its folded descendants."
+    "sumHint": "The values add up this process and its descendants."
   },
   "vitals": {
     "open": "View {device} in Performance",

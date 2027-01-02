@@ -2232,7 +2232,7 @@ impl Desktop {
                 tree_depth: model::tree_depth(
                     &self.prefs.get::<String>(model::TREE_DEPTH, "off".into()),
                 ),
-                subtree_sums: self.prefs.get::<bool>(model::TREE_SUBTREE_SUM, false),
+                subtree_sums: self.prefs.get::<bool>(model::TREE_SUBTREE_SUM, true),
                 sections: &self.sections,
                 hosted: &hosted,
                 visibility: visibility.as_ref(),

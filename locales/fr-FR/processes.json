@@ -344,7 +344,7 @@
     "collapseAll": "Tout réduire",
     "subtreeSum": "Afficher les totaux du sous-arbre",
     "sumBadge": "Somme",
-    "sumHint": "Les valeurs additionnent ce processus et ses descendants repliés."
+    "sumHint": "Les valeurs additionnent ce processus et ses descendants."
   },
   "vitals": {
     "open": "Afficher {device} dans Performances",

@@ -344,7 +344,7 @@
     "collapseAll": "Contraer todo",
     "subtreeSum": "Mostrar totales del subárbol",
     "sumBadge": "Suma",
-    "sumHint": "Los valores suman este proceso y sus descendientes plegados."
+    "sumHint": "Los valores suman este proceso y sus descendientes."
   },
   "vitals": {
     "open": "Ver {device} en Rendimiento",

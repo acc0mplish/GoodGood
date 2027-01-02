@@ -328,7 +328,7 @@
     "collapseAll": "모두 축소",
     "subtreeSum": "하위 합계 표시",
     "sumBadge": "합계",
-    "sumHint": "접힌 하위 프로세스의 자원을 더한 값입니다."
+    "sumHint": "이 프로세스와 하위 프로세스의 자원을 더한 값입니다."
   },
   "vitals": {
     "open": "성능에서 {device} 보기",

@@ -1093,7 +1093,7 @@ impl Desktop {
                     conditions_state,
                     rules,
                     model::tree_depth(&self.prefs.get::<String>(model::TREE_DEPTH, "off".into())),
-                    self.prefs.get::<bool>(model::TREE_SUBTREE_SUM, false),
+                    self.prefs.get::<bool>(model::TREE_SUBTREE_SUM, true),
                 );
                 let task = cx.background_executor().spawn(async move {
                     let start = Instant::now();

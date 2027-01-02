@@ -340,7 +340,7 @@
     "collapseAll": "Alle reduzieren",
     "subtreeSum": "Teilsummen anzeigen",
     "sumBadge": "Summe",
-    "sumHint": "Die Werte addieren diesen Prozess und seine eingeklappten Nachfahren."
+    "sumHint": "Die Werte addieren diesen Prozess und seine Nachfahren."
   },
   "vitals": {
     "open": "{device} unter Leistung anzeigen",

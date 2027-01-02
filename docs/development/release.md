@@ -4,7 +4,7 @@
 
 ## 지속적 통합
 
-이 저장소는 `.github/`를 포함하지 않으므로 아래 단계를 실행하는 워크플로가 없습니다. 표는 그 워크플로가 하던 일을 순서대로 적은 것이며, 지금은 같은 절차를 `start.bat check`와 `node scripts/release.mjs`로 직접 실행합니다. Windows 빌드와 테스트는 stable MSVC Rust를 사용합니다. 또 [SignPath 테스트 서명 흐름](signing.md#테스트-흐름)이 따로 있습니다.
+`.github/workflows/ci.yml`과 `.github/workflows/release.yml`이 아래 단계를 실행합니다. Windows 빌드와 테스트는 stable MSVC Rust를 사용합니다. 또 [SignPath 테스트 서명 흐름](signing.md#테스트-흐름)이 따로 있습니다.
 
 | 단계 | 실행 시점 | 내용 |
 |---|---|---|
@@ -167,7 +167,7 @@ Windows Authenticode의 시험 연동은 [Windows 코드 서명](signing.md)을 
 
 애플리케이션 내 업데이트는 이 키로 서명한 설치 패키지만 설치하며 서명은 버전 번호(신뢰 주석의 `version:` 필드, 설치 전에 다시 확인)도 함께 덮습니다. 이는 코드 서명과 무관하고 SmartScreen 경고를 없애지 못합니다.
 
-저장소는 기존 릴리스 키, 공개 키와 Actions Secrets를 계속 쓰며 이전 과정에서 새 키를 만들지 않습니다. 릴리스 단계는 기존 Secrets를 GOODGOOD_SIGNING_PRIVATE_KEY와 GOODGOOD_SIGNING_PRIVATE_KEY_PASSWORD로 매핑하고 서명 도구 프로세스 안에서만 읽습니다. 개인 키는 명령줄이나 로그에 쓰지 않습니다.
+저장소는 기존 릴리스 키와 공개 키를 계속 쓰며 새 키를 만들지 않습니다. 릴리스 단계는 Actions Secret `GOODGOOD_SIGNING_PRIVATE_KEY`(Base64 개인 키)와 암호가 있으면 `GOODGOOD_SIGNING_PRIVATE_KEY_PASSWORD`를 서명 도구 프로세스 안에서만 읽습니다. 개인 키는 명령줄이나 로그에 쓰지 않습니다.
 
 릴리스 단계는 `goodgood-update-signer`로 최종 설치 패키지에 서명하고 `node scripts/release.mjs check-signature`와 `resources/app.json`의 공개 키로 검증합니다. 로컬에서 설치 패키지를 빌드할 때는 `start.bat build installer`를 씁니다.
 
@@ -188,7 +188,7 @@ GitHub의 최신 안정판 Release는 `releases/latest/download/latest.json`(안
 
 ### 매니페스트 수동 게시
 
-이 저장소에는 `.github/`가 없어 릴리스 단계가 자동으로 매니페스트를 만들지 않습니다. 릴리스 파일을 올린 뒤에는 `GOODGOOD_SIGNING_PRIVATE_KEY`와 `GOODGOOD_SIGNING_PRIVATE_KEY_PASSWORD`를 설정한 환경에서 다음 순서로 매니페스트를 만들어 Release에 올립니다. 개인 키는 명령줄이나 로그에 쓰지 않습니다.
+`.github/workflows/release.yml`이 `v*` 태그 푸시에서 매니페스트와 GitHub Release를 자동으로 만듭니다. 릴리스 단계를 쓰지 못한 경우에는 `GOODGOOD_SIGNING_PRIVATE_KEY`와 `GOODGOOD_SIGNING_PRIVATE_KEY_PASSWORD`를 설정한 환경에서 다음 순서로 매니페스트를 만들어 Release에 올립니다. 개인 키는 명령줄이나 로그에 쓰지 않습니다.
 
 1. 릴리스에 올린 설치 패키지와 포터블 실행 파일을 각각 `goodgood-update-signer`로 서명하고 `node scripts/release.mjs check-signature <버전> <파일> <서명 파일>`로 확인합니다.
 2. `node scripts/release.mjs release-notes <버전> release-notes.json`으로 업데이트 내용을 만들고 `goodgood-update-signer`로 서명합니다.

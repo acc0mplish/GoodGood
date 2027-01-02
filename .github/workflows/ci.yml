@@ -40,6 +40,8 @@ jobs:
         run: bun run i18n
       - name: Check generated dispatch
         run: bun run check:generated
+      - name: Check third-party notices
+        run: node scripts/notices.mjs --check
       - name: Run script and website tests
         run: bun run test
 
@@ -66,7 +68,7 @@ jobs:
         run: cargo fmt --all --check
       - name: Run Clippy
         shell: bash
-        run: cargo clippy --workspace --all-targets --target-dir target/rust-analyzer -- -D warnings
+        run: cargo clippy --workspace --all-targets --target-dir target/rust-analyzer --locked -- -D warnings
       - name: Run Rust tests
         shell: bash
-        run: cargo test --workspace --target-dir target/rust-analyzer
+        run: cargo test --workspace --target-dir target/rust-analyzer --locked

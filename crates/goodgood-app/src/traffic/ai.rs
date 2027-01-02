@@ -486,6 +486,10 @@ mod tests {
                 timings: Timings::default(),
                 tunneled: None,
                 ai_read: None,
+                end_reason: None,
+                breakpoint: None,
+                rewrite: None,
+                origin: None,
             },
             request: payload(
                 vec![

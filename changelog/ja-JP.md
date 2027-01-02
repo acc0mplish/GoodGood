@@ -4,6 +4,12 @@
 
 GoodGood の各バージョンにおける、利用者向けの変更内容です。バージョン番号は、日付とその日のリリース順を付けた 2027.1.2-1 形式に従います。このファイルは[韓国語の更新履歴](ko-KR.md)を翻訳したもので、各項目が原文に対応しています。
 
+## [2027.1.2-6](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-5...v2027.1.2-6) - 2027-01-02
+
+### 新機能
+
+- **ui:** 選択したアプリにのみプロキシを適用して実行する機能を追加します（[ff0fcda](https://github.com/acc0mplish/GoodGood/commit/ff0fcda84082a2eb8310724d2e32869dc3340c74)）
+
 ## [2027.1.2-5](https://github.com/acc0mplish/GoodGood/compare/v2027.1.2-4...v2027.1.2-5) - 2027-01-02
 
 ### 修正

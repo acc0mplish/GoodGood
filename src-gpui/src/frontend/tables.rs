@@ -2244,7 +2244,7 @@ impl Desktop {
         prepared: Option<Vec<Row>>,
         cx: &mut Context<Self>,
     ) {
-        if self.page == "network" && self.network_view == "traffic" {
+        if self.page == "network" && self.network_view != "connections" {
             // The captured traffic has its own list on the connections page.
             cx.notify();
             return;

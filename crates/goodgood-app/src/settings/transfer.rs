@@ -42,6 +42,7 @@ pub const ALLOWED_PREFERENCES: &[&str] = &[
     "trafficPort",
     "view",
     "networkView",
+    "apiDebugSection",
     "networkGrouped",
     "sort",
     "tableSort.services",
@@ -168,7 +169,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 41] = [
+const ALLOWED_SETTINGS: [&str; 43] = [
     "language",
     "theme",
     "profiles",
@@ -207,6 +208,8 @@ const ALLOWED_SETTINGS: [&str; 41] = [
     "trafficTargetHosts",
     "trafficBypassHosts",
     "trafficRules",
+    "trafficBreakpoints",
+    "trafficRewrites",
     "trafficBaselineLatencyMs",
     "trafficBaselineLatencyPercent",
     "trafficBaselineErrorRatePercent",
@@ -844,7 +847,8 @@ fn validate_preference(key: &str, value: &Value) -> Option<Value> {
             crate::traffic::port_from_value(value).map(|port| Value::from(u64::from(port)))
         }
         "view" => one_of(value, &["apps", "tree", "list"]),
-        "networkView" => one_of(value, &["connections", "traffic"]),
+        "networkView" => one_of(value, &["connections", "traffic", "debug"]),
+        "apiDebugSection" => one_of(value, &["environment", "rules", "breakpoints", "compose"]),
         "networkGrouped" => boolean(value),
         "sort" => sort_preference(value, "key", PROCESS_COLUMNS),
         "tableSort.services" => sort_preference(value, "id", SERVICES_SORTS),
@@ -1342,6 +1346,46 @@ mod tests {
     }
 
     #[test]
+    fn traffic_rules_breakpoints_and_rewrites_round_trip_separately() {
+        let settings = Settings {
+            traffic_rules: vec![json!({"name": "diagnosis"})],
+            traffic_breakpoints: vec![json!({"name": "breakpoint"})],
+            traffic_rewrites: vec![json!({"name": "rewrite", "rules": []})],
+            ..Settings::default()
+        };
+        let bytes = export(
+            &settings,
+            &BTreeMap::new(),
+            "2099.1.0",
+            "2026-12-10T04:00:00Z",
+        )
+        .unwrap();
+        let raw: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            raw["settings"]["trafficRules"].as_array().unwrap(),
+            &settings.traffic_rules
+        );
+        assert_eq!(
+            raw["settings"]["trafficBreakpoints"].as_array().unwrap(),
+            &settings.traffic_breakpoints
+        );
+        assert_eq!(
+            raw["settings"]["trafficRewrites"].as_array().unwrap(),
+            &settings.traffic_rewrites
+        );
+        let imported = parse(&bytes).unwrap();
+        assert_eq!(imported.settings.traffic_rules, settings.traffic_rules);
+        assert_eq!(
+            imported.settings.traffic_breakpoints,
+            settings.traffic_breakpoints
+        );
+        assert_eq!(
+            imported.settings.traffic_rewrites,
+            settings.traffic_rewrites
+        );
+    }
+
+    #[test]
     fn export_uses_the_allow_list_and_hides_local_and_secret_values() {
         let mut settings = custom_local_settings();
         settings.theme = Theme::Dark;
@@ -1714,6 +1758,7 @@ mod tests {
             ("trafficPort", json!(4663)),
             ("view", json!("tree")),
             ("networkView", json!("traffic")),
+            ("apiDebugSection", json!("rules")),
             ("networkGrouped", json!(true)),
             ("sort", sort.clone()),
             ("tableSort.services", table_sort.clone()),

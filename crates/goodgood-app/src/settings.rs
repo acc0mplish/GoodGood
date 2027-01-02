@@ -1066,6 +1066,12 @@ pub struct Settings {
     /// Raw traffic diagnosis rules, parsed leniently when a capture is diagnosed.
     #[serde(deserialize_with = "lenient_object_list")]
     pub traffic_rules: Vec<serde_json::Value>,
+    /// Raw proxy breakpoint rules, applied when the proxy starts or they are saved.
+    #[serde(deserialize_with = "lenient_object_list")]
+    pub traffic_breakpoints: Vec<serde_json::Value>,
+    /// Raw rewrite rule groups, applied when the proxy starts or they are saved.
+    #[serde(deserialize_with = "lenient_object_list")]
+    pub traffic_rewrites: Vec<serde_json::Value>,
     /// Accepted p95 increase in milliseconds for baseline comparison.
     pub traffic_baseline_latency_ms: u64,
     /// Accepted p95 increase in percent for baseline comparison.
@@ -1121,6 +1127,8 @@ impl Default for Settings {
             traffic_target_hosts: Vec::new(),
             traffic_bypass_hosts: Vec::new(),
             traffic_rules: Vec::new(),
+            traffic_breakpoints: Vec::new(),
+            traffic_rewrites: Vec::new(),
             traffic_baseline_latency_ms: crate::traffic::DEFAULT_LATENCY_MS,
             traffic_baseline_latency_percent: crate::traffic::DEFAULT_LATENCY_PERCENT as u64,
             traffic_baseline_error_rate_percent: (crate::traffic::DEFAULT_ERROR_RATE * 100.).round()
@@ -1223,6 +1231,10 @@ impl Settings {
         self.traffic_bypass_hosts =
             crate::traffic::scope::normalize_hosts(self.traffic_bypass_hosts.drain(..));
         self.traffic_rules.truncate(crate::traffic::MAX_RULES);
+        self.traffic_breakpoints
+            .truncate(crate::traffic::MAX_BREAKPOINT_RULES);
+        self.traffic_rewrites
+            .truncate(crate::traffic::MAX_REWRITE_GROUPS);
         self.traffic_baseline_latency_ms = self.traffic_baseline_latency_ms.min(600_000);
         self.traffic_baseline_latency_percent = self.traffic_baseline_latency_percent.min(10_000);
         self.traffic_baseline_error_rate_percent =

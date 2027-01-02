@@ -5,7 +5,7 @@ impl Desktop {
     /// The capture scope and TLS bypass editor, shown while the page strip's
     /// scope button is open. The proxy keeps running when the settings are
     /// applied; new connections use the saved lists.
-    pub(super) fn traffic_scope_editor(
+    pub(in crate::frontend) fn traffic_scope_editor(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -47,28 +47,12 @@ impl Desktop {
                     this.act(Action::Traffic("scopeMode".into(), json!(mode)), window, cx);
                 }))
             };
-        let mut body = div()
-            .flex_shrink_0()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(p.stroke)
-            .bg(p.control_face)
-            .text_size(theme::font(12.));
+        let mut body = div().flex().flex_col().gap_2().text_size(theme::font(12.));
         body = body.child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(
-                    div()
-                        .font_weight(theme::LABEL_WEIGHT)
-                        .text_color(p.ink)
-                        .child(label("connections.traffic.scope.title")),
-                )
                 .child(mode_button(
                     "traffic-scope-mode-all",
                     "connections.traffic.scope.modeAll",

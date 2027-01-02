@@ -139,6 +139,7 @@ impl Desktop {
                 // page fills it: measured here, on every page and while the
                 // processes load, the band's room is known before that page
                 // is first drawn.
+                let banner = self.debug_pending_banner();
                 let element = div()
                     .relative()
                     .size_full()
@@ -147,6 +148,7 @@ impl Desktop {
                     .flex()
                     .flex_col()
                     .child(self.page_height_observer(cx))
+                    .when_some(banner, |d, banner| d.child(banner))
                     .child(self.page_content(window, cx))
                     .into_any_element();
                 // Regions of the page it no longer shows take their charts along,

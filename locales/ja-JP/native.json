@@ -55,6 +55,8 @@
     "pickTask": "実行するアプリまたはファイルを選択してください",
     "pickProgram": "ルールに指定するプログラムを選択してください",
     "exportHar": "トラフィックを HAR として書き出す",
+    "exportCa": "CA 証明書を書き出す",
+    "caFilter": "CA 証明書",
     "saveTrafficBody": "トラフィックの本文を保存",
     "harFilter": "HTTP アーカイブ",
     "importHar": "トラフィック HAR を読み込む",

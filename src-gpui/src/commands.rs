@@ -4005,13 +4005,87 @@ pub fn traffic_detail(
 
 pub fn start_traffic(
     state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
     port: u16,
 ) -> Result<goodgood_app::traffic::Status, String> {
+    let current = settings.get();
+    state
+        .traffic
+        .configure_breakpoints(&current.traffic_breakpoints);
+    state.traffic.configure_rewrites(&current.traffic_rewrites);
     state
         .traffic
         .start(port)
         .map(|status| traffic_status(&state, status))
         .map_err(str::to_owned)
+}
+
+/// The editable payload of a flow waiting at a breakpoint.
+pub fn traffic_breakpoint_detail(
+    state: State<'_, AppState>,
+    id: u64,
+) -> Option<goodgood_app::traffic::BreakpointDetail> {
+    state.traffic.breakpoint_detail(id)
+}
+
+/// Resumes or aborts a pending breakpoint with the user's edits.
+pub fn resolve_traffic_breakpoint(
+    state: State<'_, AppState>,
+    id: u64,
+    resolve: goodgood_app::traffic::BreakpointResolve,
+) -> Result<(), String> {
+    state
+        .traffic
+        .resolve_breakpoint(id, resolve)
+        .map_err(str::to_owned)
+}
+
+/// Validates and stores breakpoint rules. Invalid rules are reported and the
+/// previous rules stay active. Returns the validation errors, empty on save.
+pub fn set_traffic_breakpoints(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+    rules: serde_json::Value,
+) -> Result<Vec<goodgood_app::traffic::RuleError>, String> {
+    let array = rules.as_array().ok_or("invalidRules")?;
+    let (_, errors) = goodgood_app::traffic::parse_breakpoints(array);
+    if !errors.is_empty() {
+        return Ok(errors);
+    }
+    let stored: Vec<serde_json::Value> = array
+        .iter()
+        .take(goodgood_app::traffic::MAX_BREAKPOINT_RULES)
+        .cloned()
+        .collect();
+    state.traffic.configure_breakpoints(&stored);
+    settings
+        .update(|s| s.traffic_breakpoints = stored)
+        .map_err(|e| e.to_string())?;
+    Ok(errors)
+}
+
+/// Validates and stores rewrite rule groups. Invalid rules are reported and
+/// the previous rules stay active. Returns the validation errors, empty on save.
+pub fn set_traffic_rewrites(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+    groups: serde_json::Value,
+) -> Result<Vec<goodgood_app::traffic::RewriteError>, String> {
+    let array = groups.as_array().ok_or("invalidRules")?;
+    let (_, errors) = goodgood_app::traffic::parse_rewrites(array);
+    if !errors.is_empty() {
+        return Ok(errors);
+    }
+    let stored: Vec<serde_json::Value> = array
+        .iter()
+        .take(goodgood_app::traffic::MAX_REWRITE_GROUPS)
+        .cloned()
+        .collect();
+    state.traffic.configure_rewrites(&stored);
+    settings
+        .update(|s| s.traffic_rewrites = stored)
+        .map_err(|e| e.to_string())?;
+    Ok(errors)
 }
 
 pub fn stop_traffic(state: State<'_, AppState>) -> goodgood_app::traffic::Status {
@@ -4244,6 +4318,23 @@ pub fn import_traffic_har(state: State<'_, AppState>) -> Result<Option<usize>, S
 /// Sends the selected captured request again and returns the new row's id.
 pub fn replay_traffic(state: State<'_, AppState>, id: u64) -> Result<u64, String> {
     state.traffic.replay(id).map_err(str::to_owned)
+}
+
+/// Sends an edited captured request or a newly composed request and returns
+/// the new row's id.
+pub fn send_traffic_request(
+    state: State<'_, AppState>,
+    request: goodgood_app::traffic::ReplayRequest,
+) -> Result<u64, String> {
+    state.traffic.send_request(request).map_err(str::to_owned)
+}
+
+/// The captured request as a draft for the edit-and-replay screen.
+pub fn traffic_replay_draft(
+    state: State<'_, AppState>,
+    id: u64,
+) -> Option<goodgood_app::traffic::ReplayRequest> {
+    state.traffic.replay_request(id)
 }
 
 /// Compares two captured exchanges side by side.

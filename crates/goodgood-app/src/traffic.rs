@@ -7,7 +7,7 @@
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     collections::{HashMap, VecDeque},
@@ -35,9 +35,19 @@ use tokio_rustls::{
 };
 
 pub mod ca_trust;
+mod breakpoint;
+mod compose;
 mod diagnosis;
 pub mod kind;
+mod rewrite;
+pub use breakpoint::{
+    BREAKPOINT_BODY_LIMIT, BreakpointRule, DEFAULT_BREAKPOINT_TIMEOUT_MS, HeaderCondition,
+    MAX_ABORT_BODY_BYTES, MAX_BREAKPOINT_RULES, MAX_BREAKPOINT_TIMEOUT_MS, MAX_PENDING_BREAKPOINTS,
+    MIN_BREAKPOINT_TIMEOUT_MS, MatchContext, MatchRule, PathRegex, has_wildcard, parse_breakpoints,
+    parse_match_rule, valid_token, wildcard_match,
+};
 pub use ca_trust::{CaTrust, TrustState};
+pub use compose::{MAX_REPLAY_HEADERS, ReplayRequest, RequestOrigin};
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
     CompareReport, Coverage, DEFAULT_ERROR_RATE, DEFAULT_LATENCY_MS, DEFAULT_LATENCY_PERCENT,
@@ -48,6 +58,12 @@ pub use diagnosis::{
     route_health,
 };
 pub use kind::{FlowKind, KindInput, classify};
+pub use rewrite::{
+    AppliedRule, HeaderOp, MAX_REWRITE_CHANGES, MAX_REWRITE_DELAY_MS, MAX_REWRITE_GROUPS,
+    MAX_REWRITE_RULES, MatchedRewrite, MockResponse, REWRITE_BODY_LIMIT, RewriteActions,
+    RewriteChange, RewriteError, RewriteGroup, RewriteRule, RewriteSet, RewriteTrace,
+    apply_header_ops, parse_rewrites, record_change, record_header_changes, set_header,
+};
 
 /// The longest body preview kept for a request or response.
 const PREVIEW_LIMIT: usize = 64 * 1024;
@@ -145,6 +161,73 @@ pub struct Snapshot {
     pub rows: Option<Vec<Summary>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnosis: Option<TrafficDiagnosis>,
+    /// Flows currently held at a breakpoint, oldest first.
+    pub pending: Vec<PendingBreakpoint>,
+}
+
+/// A flow waiting at a breakpoint, described for the pending list.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingBreakpoint {
+    pub id: u64,
+    pub flow_id: u64,
+    pub phase: String,
+    pub method: String,
+    pub url: String,
+    pub status: Option<u16>,
+    pub rule_id: String,
+    pub rule_name: String,
+    pub created_at: u64,
+    pub timeout_ms: u64,
+    pub remaining_ms: u64,
+    pub body_size: usize,
+    pub binary: bool,
+    pub encoding: String,
+    pub editable: bool,
+    pub abort_status: u16,
+    pub abort_body: String,
+}
+
+/// The editable contents of one pending breakpoint.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BreakpointDetail {
+    pub pending: PendingBreakpoint,
+    pub headers: Vec<(String, String)>,
+    pub body_text: String,
+    pub binary: bool,
+    pub truncated: bool,
+    pub decoded: bool,
+    pub decode_error: bool,
+    pub status: Option<u16>,
+    pub reason: String,
+}
+
+/// How the user resumes or aborts a pending breakpoint.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BreakpointResolve {
+    /// `continue`, `abort` or `release` (continue with the original request or response).
+    pub action: String,
+    pub headers: Option<Vec<(String, String)>>,
+    pub body: Option<String>,
+    pub status: Option<u16>,
+    pub reason: Option<String>,
+    pub abort_status: Option<u16>,
+    pub abort_body: Option<String>,
+}
+
+/// The breakpoint outcome recorded on the flow row.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BreakpointTrace {
+    pub phase: String,
+    pub rule_id: String,
+    pub rule_name: String,
+    /// `continued`, `edited`, `aborted`, `timedOut` or `proxyStopped`.
+    pub outcome: String,
+    pub edited: bool,
+    pub abort_status: Option<u16>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -171,6 +254,12 @@ pub struct Summary {
     pub frames: usize,
     pub timings: Timings,
     pub end_reason: Option<EndReason>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub breakpoint: Option<BreakpointTrace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewrite: Option<RewriteTrace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<RequestOrigin>,
 }
 
 #[derive(Clone, Serialize)]
@@ -321,6 +410,9 @@ struct Exchange {
     request: Payload,
     response: Payload,
     frames: Vec<Frame>,
+    breakpoint: Option<BreakpointTrace>,
+    rewrite: Option<RewriteTrace>,
+    origin: Option<RequestOrigin>,
 }
 
 impl Exchange {
@@ -347,6 +439,9 @@ impl Exchange {
             frames: self.frames.len(),
             timings: self.timings.clone(),
             end_reason: diagnosis::end_reason(self.error.as_deref(), self.finished, self.status),
+            breakpoint: self.breakpoint.clone(),
+            rewrite: self.rewrite.clone(),
+            origin: self.origin.clone(),
         }
     }
     fn detail(&self) -> Detail {
@@ -444,6 +539,99 @@ struct Ca {
     provider: Arc<CryptoProvider>,
 }
 
+enum BreakpointDecision {
+    Continue {
+        headers: Option<Vec<(String, String)>>,
+        body: Option<String>,
+        status: Option<u16>,
+        reason: Option<String>,
+    },
+    Abort {
+        status: u16,
+        body: Vec<u8>,
+    },
+    TimedOut,
+    ProxyStopped,
+}
+
+impl BreakpointDecision {
+    fn unchanged() -> Self {
+        Self::Continue {
+            headers: None,
+            body: None,
+            status: None,
+            reason: None,
+        }
+    }
+}
+
+struct NewPending {
+    flow_id: u64,
+    phase: String,
+    method: String,
+    url: String,
+    status: Option<u16>,
+    reason: String,
+    rule_id: String,
+    rule_name: String,
+    abort_status: u16,
+    abort_body: String,
+    headers: Vec<(String, String)>,
+    body_text: String,
+    body_binary: bool,
+    body_size: usize,
+    encoding: String,
+    body_decoded: bool,
+    body_decode_error: bool,
+    body_truncated: bool,
+    body_editable: bool,
+}
+
+struct PendingEntry {
+    id: u64,
+    flow_id: u64,
+    phase: String,
+    method: String,
+    url: String,
+    status: Option<u16>,
+    reason: String,
+    rule_id: String,
+    rule_name: String,
+    abort_status: u16,
+    abort_body: String,
+    created_at: u64,
+    started: Instant,
+    timeout_ms: u64,
+    headers: Vec<(String, String)>,
+    body_text: String,
+    body_binary: bool,
+    body_size: usize,
+    encoding: String,
+    body_decoded: bool,
+    body_decode_error: bool,
+    body_truncated: bool,
+    body_editable: bool,
+    sender: Option<oneshot::Sender<BreakpointDecision>>,
+}
+
+struct BreakpointState {
+    rules: Vec<BreakpointRule>,
+    pending: HashMap<u64, PendingEntry>,
+    next_id: u64,
+    timeout_ms: u64,
+}
+
+impl Default for BreakpointState {
+    fn default() -> Self {
+        Self {
+            rules: Vec::new(),
+            pending: HashMap::new(),
+            next_id: 0,
+            timeout_ms: DEFAULT_BREAKPOINT_TIMEOUT_MS,
+        }
+    }
+}
+
 struct Inner {
     history: Mutex<History>,
     ca: Option<Ca>,
@@ -451,6 +639,9 @@ struct Inner {
     ca_error: Option<String>,
     client: Option<Arc<ClientConfig>>,
     live: Mutex<Option<Live>>,
+    breakpoints: Mutex<BreakpointState>,
+    rewrites: Mutex<RewriteSet>,
+    replay_timeout_ms: Mutex<u64>,
 }
 
 struct Live {
@@ -531,6 +722,9 @@ impl Traffic {
                 ca_error,
                 client,
                 live: Mutex::new(None),
+                breakpoints: Mutex::new(BreakpointState::default()),
+                rewrites: Mutex::new(RewriteSet::default()),
+                replay_timeout_ms: Mutex::new(CONNECT_TIMEOUT.as_millis() as u64),
             }),
         }
     }
@@ -663,6 +857,7 @@ impl Traffic {
         let live = self.inner.live.lock().unwrap().take();
         if let Some(mut live) = live {
             let port = live.port;
+            self.inner.stop_breakpoints();
             if let Some(shutdown) = live.shutdown.take() {
                 let _ = shutdown.send(());
             }
@@ -717,6 +912,7 @@ impl Traffic {
             status: self.inner.status_at(count, revision, limit, dropped),
             rows,
             diagnosis: None,
+            pending: self.pending_breakpoints(),
         }
     }
 
@@ -750,6 +946,7 @@ impl Traffic {
             status: self.inner.status_at(count, revision, limit, dropped),
             rows,
             diagnosis,
+            pending: self.pending_breakpoints(),
         }
     }
 
@@ -909,22 +1106,17 @@ impl Traffic {
         Ok(count)
     }
 
-    /// Sends a captured request again on the user's behalf and appends the
-    /// response as a new row. Network failures are recorded as an error row so
-    /// the attempt stays visible; only unsupported requests return an error.
-    pub fn replay(&self, id: u64) -> Result<u64, &'static str> {
-        let plan = {
-            let history = self.inner.history.lock().unwrap();
-            let at = history.rows.partition_point(|row| row.id < id);
-            let row = history
-                .rows
-                .get(at)
-                .filter(|row| row.id == id)
-                .ok_or("notFound")?;
-            replay_plan(row)?
-        };
+    /// Sets how long a replay or composed request waits for connecting, writing
+    /// and reading a response.
+    pub fn set_replay_timeout_ms(&self, ms: u64) {
+        let ms = ms.clamp(100, 120_000);
+        *self.inner.replay_timeout_ms.lock().unwrap() = ms;
+    }
+
+    fn send_plan(&self, plan: ReplayPlan) -> u64 {
+        let timeout = Duration::from_millis(*self.inner.replay_timeout_ms.lock().unwrap());
         let started = Instant::now();
-        let outcome = send_replay(&plan, self.inner.client.as_ref());
+        let outcome = send_replay(&plan, self.inner.client.as_ref(), timeout);
         let elapsed = started.elapsed().as_millis() as u64;
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -932,9 +1124,9 @@ impl Traffic {
             .as_millis() as u64;
         let (host, path) = split_url(&plan.url);
         let request = Payload {
-            headers: plan.original_headers.clone(),
+            headers: plan.capture_headers.clone(),
             bytes: plan.body.clone(),
-            size: plan.original_size.max(plan.body.len()),
+            size: plan.body.len(),
             complete: true,
             ended: true,
         };
@@ -973,6 +1165,9 @@ impl Traffic {
                     request,
                     response: payload,
                     frames: Vec::new(),
+                    breakpoint: None,
+                    rewrite: None,
+                    origin: Some(plan.origin.clone()),
                 }
             }
             Err(code) => {
@@ -1000,6 +1195,9 @@ impl Traffic {
                     request,
                     response: Payload::default(),
                     frames: Vec::new(),
+                    breakpoint: None,
+                    rewrite: None,
+                    origin: Some(plan.origin.clone()),
                 }
             }
         };
@@ -1011,7 +1209,60 @@ impl Traffic {
         }
         history.limit = history.limit.max(history.rows.len()).min(cap);
         history.revision = history.revision.wrapping_add(1);
-        Ok(new_id)
+        new_id
+    }
+
+    /// Sends a captured request again on the user's behalf and appends the
+    /// response as a new row. Network failures are recorded as an error row so
+    /// the attempt stays visible; only unsupported requests return an error.
+    pub fn replay(&self, id: u64) -> Result<u64, &'static str> {
+        let plan = {
+            let history = self.inner.history.lock().unwrap();
+            let at = history.rows.partition_point(|row| row.id < id);
+            let row = history
+                .rows
+                .get(at)
+                .filter(|row| row.id == id)
+                .ok_or("notFound")?;
+            replay_plan(row)?
+        };
+        Ok(self.send_plan(plan))
+    }
+
+    /// A draft of a captured request for the edit-and-replay screen. Transport
+    /// headers are omitted because sending regenerates them.
+    pub fn replay_request(&self, id: u64) -> Option<ReplayRequest> {
+        let history = self.inner.history.lock().unwrap();
+        let at = history.rows.partition_point(|row| row.id < id);
+        let row = history.rows.get(at).filter(|row| row.id == id)?;
+        if row.websocket || row.method.eq_ignore_ascii_case("CONNECT") {
+            return None;
+        }
+        let body = if row.request.size == row.request.bytes.len() {
+            String::from_utf8(row.request.bytes.clone()).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Some(ReplayRequest {
+            method: if row.method.trim().is_empty() {
+                "GET".into()
+            } else {
+                row.method.clone()
+            },
+            url: row.url.clone(),
+            headers: compose::replay_headers(&row.request.headers),
+            body,
+            source_id: Some(id),
+            kind: Some("replay".into()),
+        })
+    }
+
+    /// Sends an edited captured request or a newly composed request and appends
+    /// the result as a new row related to its source. Validation errors return
+    /// a stable code; network failures are recorded as an error row.
+    pub fn send_request(&self, request: ReplayRequest) -> Result<u64, &'static str> {
+        let plan = replay_plan_from_request(&request)?;
+        Ok(self.send_plan(plan))
     }
 
     /// Compares two captured exchanges side by side. Headers are ordered by
@@ -1042,6 +1293,123 @@ impl Traffic {
         Ok(diff_details(&left, &right, limits))
     }
 
+    /// Replaces the breakpoint rules. Invalid rules are reported and leave the
+    /// previous rules in place. A running proxy uses the new rules at once.
+    pub fn configure_breakpoints(&self, raw: &[serde_json::Value]) -> Vec<RuleError> {
+        let (rules, errors) = parse_breakpoints(raw);
+        if errors.is_empty() {
+            self.inner.breakpoints.lock().unwrap().rules = rules;
+        }
+        errors
+    }
+
+    /// Replaces the rewrite rule groups. Invalid rules are reported and leave
+    /// the previous groups in place. A running proxy uses the new rules at once.
+    pub fn configure_rewrites(&self, raw: &[serde_json::Value]) -> Vec<RewriteError> {
+        let (set, errors) = parse_rewrites(raw);
+        if errors.is_empty() {
+            *self.inner.rewrites.lock().unwrap() = set;
+        }
+        errors
+    }
+
+    /// Sets how long a flow waits at a breakpoint before continuing unchanged.
+    pub fn set_breakpoint_timeout_ms(&self, ms: u64) {
+        let ms = ms.clamp(MIN_BREAKPOINT_TIMEOUT_MS, MAX_BREAKPOINT_TIMEOUT_MS);
+        self.inner.breakpoints.lock().unwrap().timeout_ms = ms;
+    }
+
+    /// The flows currently held at breakpoints, oldest first.
+    pub fn pending_breakpoints(&self) -> Vec<PendingBreakpoint> {
+        let now = Instant::now();
+        let state = self.inner.breakpoints.lock().unwrap();
+        let mut pending: Vec<PendingBreakpoint> = state
+            .pending
+            .values()
+            .map(|entry| entry.summary(now))
+            .collect();
+        pending.sort_by_key(|entry| entry.id);
+        pending
+    }
+
+    /// The editable contents of one pending breakpoint.
+    pub fn breakpoint_detail(&self, id: u64) -> Option<BreakpointDetail> {
+        let now = Instant::now();
+        let state = self.inner.breakpoints.lock().unwrap();
+        state.pending.get(&id).map(|entry| entry.detail(now))
+    }
+
+    /// Resumes or aborts one pending breakpoint with the user's edits.
+    pub fn resolve_breakpoint(
+        &self,
+        id: u64,
+        resolve: BreakpointResolve,
+    ) -> Result<(), &'static str> {
+        let mut state = self.inner.breakpoints.lock().unwrap();
+        let entry = state.pending.get(&id).ok_or("notFound")?;
+        let action = resolve.action.trim().to_ascii_lowercase();
+        let decision = match action.as_str() {
+            "continue" => {
+                if let Some(headers) = &resolve.headers {
+                    validate_headers(headers)?;
+                }
+                if let Some(body) = &resolve.body {
+                    if !entry.body_editable {
+                        return Err("bodyNotEditable");
+                    }
+                    if body.len() > BREAKPOINT_BODY_LIMIT {
+                        return Err("bodyTooLarge");
+                    }
+                }
+                if let Some(status) = resolve.status
+                    && !(100..=599).contains(&status)
+                {
+                    return Err("invalidStatus");
+                }
+                if let Some(reason) = &resolve.reason
+                    && (reason.len() > 256
+                        || reason.contains('\r')
+                        || reason.contains('\n')
+                        || reason.contains('\0'))
+                {
+                    return Err("invalidReason");
+                }
+                BreakpointDecision::Continue {
+                    headers: resolve.headers.clone(),
+                    body: resolve.body.clone(),
+                    status: resolve.status,
+                    reason: resolve.reason.clone(),
+                }
+            }
+            "release" => BreakpointDecision::unchanged(),
+            "abort" => {
+                let status = resolve.abort_status.unwrap_or(entry.abort_status);
+                if !(400..=599).contains(&status) {
+                    return Err("invalidStatus");
+                }
+                let body = resolve
+                    .abort_body
+                    .clone()
+                    .unwrap_or_else(|| entry.abort_body.clone());
+                if body.len() > MAX_ABORT_BODY_BYTES || body.contains('\0') {
+                    return Err("bodyTooLarge");
+                }
+                BreakpointDecision::Abort {
+                    status,
+                    body: body.into_bytes(),
+                }
+            }
+            _ => return Err("invalidAction"),
+        };
+        let Some(entry) = state.pending.remove(&id) else {
+            return Err("notFound");
+        };
+        let sender = entry.sender.ok_or("notFound")?;
+        drop(state);
+        let _ = sender.send(decision);
+        Ok(())
+    }
+
     /// The CA certificate as DER, for checking or installing it in the
     /// current user's root store. Reading the store is the caller's choice;
     /// nothing here writes to it.
@@ -1057,7 +1425,150 @@ impl Traffic {
     }
 }
 
+impl PendingEntry {
+    fn summary(&self, now: Instant) -> PendingBreakpoint {
+        let remaining_ms = self
+            .timeout_ms
+            .saturating_sub(now.saturating_duration_since(self.started).as_millis() as u64);
+        PendingBreakpoint {
+            id: self.id,
+            flow_id: self.flow_id,
+            phase: self.phase.clone(),
+            method: self.method.clone(),
+            url: self.url.clone(),
+            status: self.status,
+            rule_id: self.rule_id.clone(),
+            rule_name: self.rule_name.clone(),
+            created_at: self.created_at,
+            timeout_ms: self.timeout_ms,
+            remaining_ms,
+            body_size: self.body_size,
+            binary: self.body_binary,
+            encoding: self.encoding.clone(),
+            editable: self.body_editable,
+            abort_status: self.abort_status,
+            abort_body: self.abort_body.clone(),
+        }
+    }
+
+    fn detail(&self, now: Instant) -> BreakpointDetail {
+        BreakpointDetail {
+            pending: self.summary(now),
+            headers: self.headers.clone(),
+            body_text: self.body_text.clone(),
+            binary: self.body_binary,
+            truncated: self.body_truncated,
+            decoded: self.body_decoded,
+            decode_error: self.body_decode_error,
+            status: self.status,
+            reason: self.reason.clone(),
+        }
+    }
+}
+
 impl Inner {
+    fn stop_breakpoints(&self) {
+        let entries: Vec<PendingEntry> = {
+            let mut state = self.breakpoints.lock().unwrap();
+            state.pending.drain().map(|(_, entry)| entry).collect()
+        };
+        if entries.is_empty() {
+            return;
+        }
+        log::info!(
+            "traffic breakpoints released on stop; pending={}",
+            entries.len()
+        );
+        for entry in entries {
+            let trace = BreakpointTrace {
+                phase: entry.phase.clone(),
+                rule_id: entry.rule_id.clone(),
+                rule_name: entry.rule_name.clone(),
+                outcome: "proxyStopped".into(),
+                edited: false,
+                abort_status: None,
+            };
+            let _ = self.row_mut(entry.flow_id, |row| {
+                row.breakpoint = Some(trace);
+                row.request.ended = true;
+                row.request.complete = true;
+                row.finished = true;
+                row.error.get_or_insert_with(|| "breakpointStopped".into());
+                row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
+            });
+            if let Some(sender) = entry.sender {
+                let _ = sender.send(BreakpointDecision::ProxyStopped);
+            }
+        }
+    }
+
+    fn match_breakpoint(&self, ctx: &MatchContext<'_>, phase: &str) -> Option<BreakpointRule> {
+        let state = self.breakpoints.lock().unwrap();
+        state
+            .rules
+            .iter()
+            .find(|rule| rule.matches(ctx, phase))
+            .cloned()
+    }
+
+    fn match_rewrites(&self, ctx: &MatchContext<'_>) -> Vec<MatchedRewrite> {
+        self.rewrites.lock().unwrap().matched(ctx)
+    }
+
+    fn register_breakpoint(
+        &self,
+        new: NewPending,
+    ) -> Option<(u64, oneshot::Receiver<BreakpointDecision>, u64)> {
+        let mut state = self.breakpoints.lock().unwrap();
+        if state.pending.len() >= MAX_PENDING_BREAKPOINTS {
+            return None;
+        }
+        state.next_id = state.next_id.wrapping_add(1);
+        let id = state.next_id;
+        let timeout_ms = state.timeout_ms;
+        let (sender, receiver) = oneshot::channel();
+        let created_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        let entry = PendingEntry {
+            id,
+            flow_id: new.flow_id,
+            phase: new.phase,
+            method: new.method,
+            url: new.url,
+            status: new.status,
+            reason: new.reason,
+            rule_id: new.rule_id,
+            rule_name: new.rule_name,
+            abort_status: new.abort_status,
+            abort_body: new.abort_body,
+            created_at,
+            started: Instant::now(),
+            timeout_ms,
+            headers: new.headers,
+            body_text: new.body_text,
+            body_binary: new.body_binary,
+            body_size: new.body_size,
+            encoding: new.encoding,
+            body_decoded: new.body_decoded,
+            body_decode_error: new.body_decode_error,
+            body_truncated: new.body_truncated,
+            body_editable: new.body_editable,
+            sender: Some(sender),
+        };
+        state.pending.insert(id, entry);
+        Some((id, receiver, timeout_ms))
+    }
+
+    /// Removes a pending entry only if it is still waiting. Returns false when
+    /// a resume or abort already claimed it, so the waiting task reads that
+    /// decision instead of timing out.
+    fn timeout_breakpoint(&self, id: u64) -> bool {
+        let mut state = self.breakpoints.lock().unwrap();
+        state.pending.remove(&id).is_some()
+    }
+
     fn live_error(&self) -> Option<String> {
         let live = self.live.lock().unwrap();
         let live_error = live
@@ -1148,6 +1659,9 @@ impl Inner {
             },
             response: Payload::default(),
             frames: Vec::new(),
+            breakpoint: None,
+            rewrite: None,
+            origin: None,
         });
         while history.rows.len() > MAX_ROWS {
             history.rows.pop_front();
@@ -1215,9 +1729,24 @@ struct ReplayPlan {
     tls: bool,
     path: String,
     headers: Vec<(String, String)>,
-    original_headers: Vec<(String, String)>,
-    original_size: usize,
+    capture_headers: Vec<(String, String)>,
     body: Vec<u8>,
+    origin: RequestOrigin,
+}
+
+fn capture_replay_headers(
+    authority: &str,
+    headers: &[(String, String)],
+    method: &str,
+    body_len: usize,
+) -> Vec<(String, String)> {
+    let mut capture = Vec::with_capacity(headers.len() + 3);
+    capture.push(("Host".into(), authority.to_owned()));
+    capture.extend(headers.iter().cloned());
+    if body_len > 0 || matches!(method, "POST" | "PUT" | "PATCH") {
+        capture.push(("Content-Length".into(), body_len.to_string()));
+    }
+    capture
 }
 
 fn replay_plan(row: &Exchange) -> Result<ReplayPlan, &'static str> {
@@ -1254,31 +1783,10 @@ fn replay_plan(row: &Exchange) -> Result<ReplayPlan, &'static str> {
     } else {
         row.method.clone()
     };
-    let skip = |name: &str| {
-        matches!(
-            name.to_ascii_lowercase().as_str(),
-            "host"
-                | "content-length"
-                | "connection"
-                | "keep-alive"
-                | "proxy-connection"
-                | "proxy-authorization"
-                | "transfer-encoding"
-                | "expect"
-                | "upgrade"
-                | "sec-websocket-key"
-                | "sec-websocket-version"
-                | "sec-websocket-extensions"
-                | "accept-encoding"
-        )
-    };
-    let headers = row
-        .request
-        .headers
-        .iter()
-        .filter(|(name, _)| !skip(name))
-        .cloned()
-        .collect();
+    let headers = compose::replay_headers(&row.request.headers);
+    let authority = header_host(&host, port, if tls { 443 } else { 80 });
+    let capture_headers =
+        capture_replay_headers(&authority, &headers, &method, row.request.bytes.len());
     Ok(ReplayPlan {
         method,
         url: row.url.clone(),
@@ -1287,9 +1795,53 @@ fn replay_plan(row: &Exchange) -> Result<ReplayPlan, &'static str> {
         tls,
         path,
         headers,
-        original_headers: row.request.headers.clone(),
-        original_size: row.request.size,
+        capture_headers,
         body: row.request.bytes.clone(),
+        origin: RequestOrigin {
+            kind: "replay".into(),
+            source_id: Some(row.id),
+        },
+    })
+}
+
+fn replay_plan_from_request(request: &ReplayRequest) -> Result<ReplayPlan, &'static str> {
+    let method = compose::replay_method(&request.method)?;
+    let trimmed_url = request.url.trim().to_owned();
+    let parsed = compose::replay_url(&trimmed_url)?;
+    let tls = parsed.scheme() == "https";
+    let host = parsed
+        .host_str()
+        .filter(|host| !host.is_empty())
+        .ok_or("invalidUrl")?
+        .to_owned();
+    let port = parsed.port_or_known_default().ok_or("invalidUrl")?;
+    validate_headers(&request.headers)?;
+    let headers = compose::replay_headers(&request.headers);
+    let body = request.body.as_bytes().to_vec();
+    if body.len() > BODY_LIMIT {
+        return Err("requestBodyTooLarge");
+    }
+    let mut path = parsed.path().to_owned();
+    if path.is_empty() {
+        path.push('/');
+    }
+    if let Some(query) = parsed.query() {
+        path.push('?');
+        path.push_str(query);
+    }
+    let authority = header_host(&host, port, if tls { 443 } else { 80 });
+    let capture_headers = capture_replay_headers(&authority, &headers, &method, body.len());
+    Ok(ReplayPlan {
+        method,
+        url: trimmed_url,
+        host,
+        port,
+        tls,
+        path,
+        headers,
+        capture_headers,
+        body,
+        origin: compose::origin_for(request),
     })
 }
 
@@ -1517,6 +2069,7 @@ fn read_sync_to_end(
 fn send_replay(
     plan: &ReplayPlan,
     client: Option<&Arc<ClientConfig>>,
+    timeout: Duration,
 ) -> Result<(ResponseHead, Payload), &'static str> {
     use std::net::ToSocketAddrs;
     let addresses = (plan.host.as_str(), plan.port)
@@ -1524,15 +2077,15 @@ fn send_replay(
         .map_err(|_| "replayConnectFailed")?;
     let mut connected = None;
     for address in addresses {
-        if let Ok(stream) = std::net::TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+        if let Ok(stream) = std::net::TcpStream::connect_timeout(&address, timeout) {
             connected = Some(stream);
             break;
         }
     }
     let tcp = connected.ok_or("replayConnectFailed")?;
     let _ = tcp.set_nodelay(true);
-    let _ = tcp.set_read_timeout(Some(CONNECT_TIMEOUT));
-    let _ = tcp.set_write_timeout(Some(CONNECT_TIMEOUT));
+    let _ = tcp.set_read_timeout(Some(timeout));
+    let _ = tcp.set_write_timeout(Some(timeout));
     let mut stream: Box<dyn SyncStream> = if plan.tls {
         let config = client.ok_or("rootsUnavailable")?.clone();
         let name = ServerName::try_from(plan.host.clone()).map_err(|_| "replayTlsFailed")?;
@@ -1912,6 +2465,9 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
             ended: true,
         },
         frames,
+        breakpoint: None,
+        rewrite: None,
+        origin: None,
     })
 }
 
@@ -3191,6 +3747,1185 @@ fn target_url(
     None
 }
 
+struct EditBody {
+    text: String,
+    binary: bool,
+    truncated: bool,
+    decoded: bool,
+    decode_error: bool,
+    editable: bool,
+}
+
+fn validate_headers(headers: &[(String, String)]) -> Result<(), &'static str> {
+    if headers.len() > 200 {
+        return Err("tooManyHeaders");
+    }
+    let mut total = 0usize;
+    for (name, value) in headers {
+        let name = name.trim();
+        if !valid_token(name) || name.len() > 128 {
+            return Err("invalidHeader");
+        }
+        if value.len() > 8192 || value.contains(['\r', '\n', '\0']) {
+            return Err("invalidHeader");
+        }
+        total = total.saturating_add(name.len() + value.len() + 4);
+        if total > HEAD_LIMIT {
+            return Err("headerTooLarge");
+        }
+    }
+    Ok(())
+}
+
+fn edit_body_view(encoding: &str, bytes: &[u8], content_type: &str) -> EditBody {
+    let encodings = encodings_of(encoding);
+    let declared_binary = is_binary(content_type);
+    if bytes.is_empty() {
+        return EditBody {
+            text: String::new(),
+            binary: declared_binary,
+            truncated: false,
+            decoded: false,
+            decode_error: false,
+            editable: !declared_binary,
+        };
+    }
+    if declared_binary {
+        return EditBody {
+            text: String::new(),
+            binary: true,
+            truncated: false,
+            decoded: false,
+            decode_error: false,
+            editable: false,
+        };
+    }
+    let (data, decoded, cut) = if encodings.is_empty() {
+        (bytes.to_vec(), false, false)
+    } else {
+        match decode_chain(&encodings, bytes, BODY_LIMIT) {
+            Ok((data, cut)) => (data, true, cut),
+            Err(()) => {
+                return EditBody {
+                    text: String::new(),
+                    binary: false,
+                    truncated: false,
+                    decoded: false,
+                    decode_error: true,
+                    editable: false,
+                };
+            }
+        }
+    };
+    if looks_binary(&data) {
+        return EditBody {
+            text: String::new(),
+            binary: true,
+            truncated: cut,
+            decoded,
+            decode_error: false,
+            editable: false,
+        };
+    }
+    let truncated = cut || data.len() > BREAKPOINT_BODY_LIMIT;
+    if truncated {
+        let preview_bytes = &data[..data.len().min(PREVIEW_LIMIT)];
+        return EditBody {
+            text: String::from_utf8_lossy(preview_bytes).into_owned(),
+            binary: false,
+            truncated: true,
+            decoded,
+            decode_error: false,
+            editable: false,
+        };
+    }
+    match String::from_utf8(data) {
+        Ok(text) => EditBody {
+            text,
+            binary: false,
+            truncated: false,
+            decoded,
+            decode_error: false,
+            editable: true,
+        },
+        Err(error) => EditBody {
+            text: String::from_utf8_lossy(error.as_bytes()).into_owned(),
+            binary: true,
+            truncated: false,
+            decoded,
+            decode_error: false,
+            editable: false,
+        },
+    }
+}
+
+fn canonical_reason(status: u16) -> &'static str {
+    match status {
+        100 => "Continue",
+        101 => "Switching Protocols",
+        200 => "OK",
+        201 => "Created",
+        202 => "Accepted",
+        204 => "No Content",
+        206 => "Partial Content",
+        301 => "Moved Permanently",
+        302 => "Found",
+        303 => "See Other",
+        304 => "Not Modified",
+        307 => "Temporary Redirect",
+        308 => "Permanent Redirect",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        408 => "Request Timeout",
+        409 => "Conflict",
+        413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
+        422 => "Unprocessable Entity",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        501 => "Not Implemented",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        _ => "",
+    }
+}
+
+fn breakpoint_request_headers(head: &RequestHead, authority: &str) -> Vec<(String, String)> {
+    let mut headers: Vec<(String, String)> = head
+        .headers
+        .iter()
+        .filter(|(name, _)| {
+            !matches!(
+                name.to_ascii_lowercase().as_str(),
+                "proxy-connection"
+                    | "proxy-authorization"
+                    | "connection"
+                    | "keep-alive"
+                    | "transfer-encoding"
+                    | "expect"
+            )
+        })
+        .cloned()
+        .collect();
+    if !headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("host"))
+    {
+        headers.insert(0, ("Host".into(), authority.to_owned()));
+    }
+    headers
+}
+
+fn breakpoint_response_headers(headers: &[(String, String)]) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .filter(|(name, _)| {
+            !matches!(
+                name.to_ascii_lowercase().as_str(),
+                "connection" | "keep-alive" | "proxy-connection" | "transfer-encoding"
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+fn prepare_request_headers(
+    mut headers: Vec<(String, String)>,
+    authority: &str,
+    body_len: usize,
+    send_length: bool,
+) -> Vec<(String, String)> {
+    headers.retain(|(name, _)| {
+        !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "connection"
+                | "keep-alive"
+                | "proxy-connection"
+                | "proxy-authorization"
+                | "transfer-encoding"
+                | "content-length"
+                | "expect"
+                | "upgrade"
+        )
+    });
+    let mut has_host = false;
+    for (name, _) in &headers {
+        if name.eq_ignore_ascii_case("host") {
+            has_host = true;
+            break;
+        }
+    }
+    if !has_host {
+        headers.insert(0, ("Host".into(), authority.to_owned()));
+    }
+    if send_length {
+        headers.push(("Content-Length".into(), body_len.to_string()));
+    }
+    headers
+}
+
+fn prepare_response_headers(
+    mut headers: Vec<(String, String)>,
+    body_len: usize,
+    no_body: bool,
+    head_method: bool,
+    original_length: Option<String>,
+) -> Vec<(String, String)> {
+    headers.retain(|(name, _)| {
+        !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "connection"
+                | "keep-alive"
+                | "proxy-connection"
+                | "transfer-encoding"
+                | "content-length"
+        )
+    });
+    if !no_body {
+        headers.push(("Content-Length".into(), body_len.to_string()));
+    } else if head_method && let Some(length) = original_length {
+        headers.push(("Content-Length".into(), length));
+    }
+    headers
+}
+
+async fn read_body_bytes<R: AsyncBufRead + AsyncRead + Unpin>(
+    read: &mut R,
+    chunked: bool,
+    length: Option<u64>,
+    until_eof: bool,
+) -> Result<Vec<u8>, &'static str> {
+    if chunked {
+        let mut out = Vec::new();
+        let mut line = Vec::new();
+        loop {
+            let n = read_line_limited(read, &mut line, HEAD_LIMIT)
+                .await
+                .map_err(|_| "bodyRelayFailed")?;
+            if n == 0 {
+                return Err("bodyRelayFailed");
+            }
+            let size = parse_chunk_size(&line).map_err(|_| "bodyRelayFailed")?;
+            if size == 0 {
+                loop {
+                    let n = read_line_limited(read, &mut line, HEAD_LIMIT)
+                        .await
+                        .map_err(|_| "bodyRelayFailed")?;
+                    if n == 0 || line == b"\r\n" || line == b"\n" {
+                        break;
+                    }
+                }
+                return Ok(out);
+            }
+            if out.len().saturating_add(size) > BODY_LIMIT {
+                return Err("bodyTooLarge");
+            }
+            let start = out.len();
+            out.resize(start + size, 0);
+            read.read_exact(&mut out[start..])
+                .await
+                .map_err(|_| "bodyRelayFailed")?;
+            let mut ending = [0u8; 2];
+            read.read_exact(&mut ending)
+                .await
+                .map_err(|_| "bodyRelayFailed")?;
+        }
+    }
+    if let Some(length) = length {
+        if length > BODY_LIMIT as u64 {
+            return Err("bodyTooLarge");
+        }
+        let mut out = vec![0u8; length as usize];
+        read.read_exact(&mut out)
+            .await
+            .map_err(|_| "bodyRelayFailed")?;
+        return Ok(out);
+    }
+    if until_eof {
+        let mut out = Vec::new();
+        let mut chunk = [0u8; CHUNK];
+        loop {
+            let n = read.read(&mut chunk).await.map_err(|_| "bodyRelayFailed")?;
+            if n == 0 {
+                return Ok(out);
+            }
+            if out.len().saturating_add(n) > BODY_LIMIT {
+                return Err("bodyTooLarge");
+            }
+            out.extend_from_slice(&chunk[..n]);
+        }
+    }
+    Ok(Vec::new())
+}
+
+async fn hold_breakpoint(inner: &Arc<Inner>, new: NewPending) -> BreakpointDecision {
+    let Some((id, mut receiver, timeout_ms)) = inner.register_breakpoint(new) else {
+        return BreakpointDecision::unchanged();
+    };
+    tokio::select! {
+        biased;
+        decision = &mut receiver => decision.unwrap_or_else(|_| BreakpointDecision::unchanged()),
+        _ = tokio::time::sleep(Duration::from_millis(timeout_ms)) => {
+            if inner.timeout_breakpoint(id) {
+                BreakpointDecision::TimedOut
+            } else {
+                receiver.await.unwrap_or_else(|_| BreakpointDecision::unchanged())
+            }
+        }
+    }
+}
+
+fn record_breakpoint(
+    inner: &Inner,
+    id: u64,
+    phase: &str,
+    rule: &BreakpointRule,
+    outcome: &str,
+    edited: bool,
+    abort_status: Option<u16>,
+) {
+    let trace = BreakpointTrace {
+        phase: phase.into(),
+        rule_id: rule.id.clone(),
+        rule_name: rule.name.clone(),
+        outcome: outcome.into(),
+        edited,
+        abort_status,
+    };
+    let _ = inner.row_mut(id, |row| row.breakpoint = Some(trace));
+}
+
+fn store_request(inner: &Inner, id: u64, headers: &[(String, String)], body: &[u8]) {
+    let _ = inner.row_mut(id, |row| {
+        row.request.headers = headers.to_vec();
+        row.request.bytes = body.to_vec();
+        row.request.size = body.len();
+        row.request.complete = true;
+        row.request.ended = true;
+    });
+}
+
+fn store_rewrite_trace(
+    inner: &Inner,
+    id: u64,
+    applied: &[AppliedRule],
+    changes: &[RewriteChange],
+    delayed_ms: u64,
+) {
+    if applied.is_empty() {
+        return;
+    }
+    let trace = RewriteTrace {
+        applied_rules: applied.to_vec(),
+        changes: changes.to_vec(),
+        delayed_ms,
+    };
+    let _ = inner.row_mut(id, |row| row.rewrite = Some(trace));
+}
+
+struct RewriteResponseState {
+    status: u16,
+    reason: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+    body_replaced: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_rewrite_response(
+    rules: &[MatchedRewrite],
+    applied: &mut [AppliedRule],
+    state: &mut RewriteResponseState,
+    changes: &mut Vec<RewriteChange>,
+    status_before: u16,
+    reason_before: &str,
+    headers_before: &[(String, String)],
+    body_preview_before: &str,
+    allow_body: bool,
+) {
+    for (index, entry) in rules.iter().enumerate() {
+        let actions = &entry.rule.actions;
+        let mut changed = false;
+        if !actions.response_headers.is_empty() {
+            changed |= apply_header_ops(&mut state.headers, &actions.response_headers);
+        }
+        if let Some(content_type) = &actions.content_type {
+            changed |= set_header(&mut state.headers, "Content-Type", content_type);
+        }
+        if let Some(status) = actions.response_status
+            && status != state.status
+        {
+            state.status = status;
+            state.reason = canonical_reason(status).to_owned();
+            changed = true;
+        }
+        if allow_body && let Some(text) = &actions.response_body {
+            let bytes = text.clone().into_bytes();
+            let encoded = state
+                .headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("content-encoding"));
+            if state.body_replaced || encoded || bytes != state.body {
+                state.body = bytes;
+                state.body_replaced = true;
+                changed = true;
+            }
+        }
+        if changed {
+            applied[index].changed = true;
+        }
+    }
+    if state.body_replaced {
+        state
+            .headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("content-encoding"));
+    }
+    record_header_changes(
+        "responseHeaders",
+        headers_before,
+        &state.headers,
+        changes,
+        MAX_REWRITE_CHANGES,
+    );
+    if state.body_replaced {
+        record_change(
+            "body",
+            body_preview_before,
+            &String::from_utf8_lossy(&state.body),
+            changes,
+            MAX_REWRITE_CHANGES,
+        );
+    }
+    if state.status != status_before {
+        record_change(
+            "status",
+            &format!("{status_before} {reason_before}"),
+            &format!("{} {}", state.status, state.reason),
+            changes,
+            MAX_REWRITE_CHANGES,
+        );
+    }
+}
+
+fn abort_response_headers(body: &[u8]) -> Vec<(String, String)> {
+    let mut headers = vec![("Content-Length".into(), body.len().to_string())];
+    if !body.is_empty() {
+        headers.insert(
+            0,
+            ("Content-Type".into(), "text/plain; charset=utf-8".into()),
+        );
+    }
+    headers
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn deliver_debug_response<W: AsyncWrite + Unpin>(
+    write: &mut W,
+    inner: &Inner,
+    id: u64,
+    version: String,
+    status: u16,
+    reason: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+    no_body: bool,
+    trace: Option<BreakpointTrace>,
+) -> bool {
+    let content_type = header_value(&headers, "content-type")
+        .and_then(|value| value.split(';').next().map(|part| part.trim().to_owned()))
+        .unwrap_or_default();
+    let _ = inner.row_mut(id, |row| {
+        row.status = Some(status);
+        row.reason = reason.clone();
+        row.response_version = version.clone();
+        row.content_type = content_type;
+        row.response = Payload {
+            headers: headers.clone(),
+            bytes: if no_body { Vec::new() } else { body.clone() },
+            size: if no_body { 0 } else { body.len() },
+            complete: true,
+            ended: true,
+        };
+        if let Some(trace) = trace {
+            row.breakpoint = Some(trace);
+        }
+        row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
+    });
+    let mut write_headers = headers;
+    if write_response_head(write, &version, status, &reason, &mut write_headers, false)
+        .await
+        .is_err()
+    {
+        finish(inner, id, Some("clientWriteFailed"));
+        return false;
+    }
+    if !no_body && !body.is_empty() && write.write_all(&body).await.is_err() {
+        finish(inner, id, Some("clientWriteFailed"));
+        return false;
+    }
+    finish(inner, id, None);
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn serve_debug_request<R, W>(
+    read: &mut R,
+    write: &mut W,
+    head: RequestHead,
+    inner: &Arc<Inner>,
+    target: &Target,
+    id: u64,
+    request_scheme: &str,
+    host: &str,
+    port: u16,
+    path: &str,
+    authority: &str,
+    request_rule: Option<BreakpointRule>,
+    response_rule: Option<BreakpointRule>,
+    rewrite_rules: Vec<MatchedRewrite>,
+) -> bool
+where
+    R: AsyncBufRead + AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let method = if head.method.trim().is_empty() {
+        "GET".to_owned()
+    } else {
+        head.method.clone()
+    };
+    let request_url = format!("{request_scheme}://{authority}{path}");
+    let request_encoding = header_value(&head.headers, "content-encoding").unwrap_or_default();
+    let request_content_type = header_value(&head.headers, "content-type").unwrap_or_default();
+    let original_chunked = header_value(&head.headers, "transfer-encoding").is_some_and(|value| {
+        value
+            .split(',')
+            .any(|part| part.trim().eq_ignore_ascii_case("chunked"))
+    });
+    let original_length: Option<u64> =
+        header_value(&head.headers, "content-length").and_then(|value| value.trim().parse().ok());
+    let request_body = match read_body_bytes(read, original_chunked, original_length, false).await {
+        Ok(body) => body,
+        Err(code) => {
+            let status = if code == "bodyTooLarge" { 413 } else { 400 };
+            let reason = if code == "bodyTooLarge" {
+                "Payload Too Large"
+            } else {
+                "Bad Request"
+            };
+            finish(inner, id, Some(code));
+            return write_simple_error(write, status, reason).await;
+        }
+    };
+    let mut headers = breakpoint_request_headers(&head, authority);
+    let mut applied: Vec<AppliedRule> = rewrite_rules
+        .iter()
+        .map(|entry| AppliedRule {
+            id: entry.rule.id.clone(),
+            name: entry.rule.name.clone(),
+            group_id: entry.group_id.clone(),
+            group_name: entry.group_name.clone(),
+            changed: false,
+            delayed_ms: entry.rule.actions.delay_ms,
+        })
+        .collect();
+    let mut changes: Vec<RewriteChange> = Vec::new();
+    let request_headers_before = headers.clone();
+    for (index, entry) in rewrite_rules.iter().enumerate() {
+        if !entry.rule.actions.request_headers.is_empty()
+            && apply_header_ops(&mut headers, &entry.rule.actions.request_headers)
+        {
+            applied[index].changed = true;
+        }
+    }
+    record_header_changes(
+        "requestHeaders",
+        &request_headers_before,
+        &headers,
+        &mut changes,
+        MAX_REWRITE_CHANGES,
+    );
+    let body_view = edit_body_view(&request_encoding, &request_body, &request_content_type);
+    let mut body = request_body.clone();
+    let mut headers_changed = false;
+    let mut body_edited = false;
+    if let Some(rule) = &request_rule {
+        let new = NewPending {
+            flow_id: id,
+            phase: "request".into(),
+            method: method.clone(),
+            url: request_url.clone(),
+            status: None,
+            reason: String::new(),
+            rule_id: rule.id.clone(),
+            rule_name: rule.name.clone(),
+            abort_status: rule.abort_status,
+            abort_body: rule.abort_body.clone(),
+            headers: headers.clone(),
+            body_text: body_view.text.clone(),
+            body_binary: body_view.binary,
+            body_size: request_body.len(),
+            encoding: request_encoding.clone(),
+            body_decoded: body_view.decoded,
+            body_decode_error: body_view.decode_error,
+            body_truncated: body_view.truncated,
+            body_editable: body_view.editable,
+        };
+        match hold_breakpoint(inner, new).await {
+            BreakpointDecision::Continue {
+                headers: edited_headers,
+                body: edited_body,
+                ..
+            } => {
+                if let Some(edited_headers) = edited_headers {
+                    headers_changed = edited_headers != headers;
+                    headers = edited_headers;
+                }
+                if let Some(text) = edited_body
+                    && text != body_view.text
+                {
+                    body_edited = true;
+                    body = text.into_bytes();
+                }
+                if body_edited {
+                    headers.retain(|(name, _)| {
+                        !name.eq_ignore_ascii_case("content-encoding")
+                            && !name.eq_ignore_ascii_case("transfer-encoding")
+                            && !name.eq_ignore_ascii_case("content-length")
+                    });
+                }
+                let edited = headers_changed || body_edited;
+                record_breakpoint(
+                    inner,
+                    id,
+                    "request",
+                    rule,
+                    if edited { "edited" } else { "continued" },
+                    edited,
+                    None,
+                );
+            }
+            BreakpointDecision::Abort {
+                status,
+                body: abort_body,
+            } => {
+                let capture = prepare_request_headers(
+                    headers.clone(),
+                    authority,
+                    request_body.len(),
+                    original_chunked || original_length.is_some() || !request_body.is_empty(),
+                );
+                store_request(inner, id, &capture, &request_body);
+                store_rewrite_trace(inner, id, &applied, &changes, 0);
+                let reason = canonical_reason(status).to_owned();
+                let trace = BreakpointTrace {
+                    phase: "request".into(),
+                    rule_id: rule.id.clone(),
+                    rule_name: rule.name.clone(),
+                    outcome: "aborted".into(),
+                    edited: false,
+                    abort_status: Some(status),
+                };
+                return deliver_debug_response(
+                    write,
+                    inner,
+                    id,
+                    "HTTP/1.1".into(),
+                    status,
+                    reason,
+                    abort_response_headers(&abort_body),
+                    abort_body,
+                    false,
+                    Some(trace),
+                )
+                .await;
+            }
+            BreakpointDecision::TimedOut => {
+                record_breakpoint(inner, id, "request", rule, "timedOut", false, None);
+            }
+            BreakpointDecision::ProxyStopped => return false,
+        }
+    }
+    let send_length = !body.is_empty()
+        || original_chunked
+        || original_length.is_some()
+        || matches!(
+            method.to_ascii_uppercase().as_str(),
+            "POST" | "PUT" | "PATCH"
+        );
+    let capture_headers =
+        prepare_request_headers(headers.clone(), authority, body.len(), send_length);
+    let mut write_headers = capture_headers.clone();
+    store_request(inner, id, &capture_headers, &body);
+    let total_delay = RewriteSet::total_delay_ms(&rewrite_rules);
+    if total_delay > 0 {
+        tokio::time::sleep(Duration::from_millis(total_delay)).await;
+    }
+    let delayed_ms = total_delay;
+    if let Some((mock_index, mock)) = RewriteSet::mock(&rewrite_rules) {
+        applied[mock_index].changed = true;
+        let status_before = mock.status;
+        let reason_before = canonical_reason(status_before).to_owned();
+        let headers_before = mock.headers.clone();
+        let body_before = mock.body.clone();
+        let mut state = RewriteResponseState {
+            status: status_before,
+            reason: reason_before.clone(),
+            headers: headers_before.clone(),
+            body: mock.body.into_bytes(),
+            body_replaced: false,
+        };
+        apply_rewrite_response(
+            &rewrite_rules,
+            &mut applied,
+            &mut state,
+            &mut changes,
+            status_before,
+            &reason_before,
+            &headers_before,
+            &body_before,
+            true,
+        );
+        record_change(
+            "mock",
+            "upstream",
+            &format!("HTTP {} {}", state.status, state.reason),
+            &mut changes,
+            MAX_REWRITE_CHANGES,
+        );
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+        let final_no_body =
+            method.eq_ignore_ascii_case("HEAD") || matches!(state.status, 204 | 304);
+        let body_len = state.body.len();
+        let prepared = prepare_response_headers(
+            state.headers,
+            body_len,
+            final_no_body,
+            method.eq_ignore_ascii_case("HEAD"),
+            None,
+        );
+        return deliver_debug_response(
+            write,
+            inner,
+            id,
+            "HTTP/1.1".into(),
+            state.status,
+            state.reason,
+            prepared,
+            state.body,
+            final_no_body,
+            None,
+        )
+        .await;
+    }
+
+    let Some((mut up, phases)) = ({
+        match connect_upstream(host, port, target.tls, inner).await {
+            Ok((up, phases)) => Some((up, phases)),
+            Err((code, phases)) => {
+                let _ = inner.row_mut(id, |row| row.timings = phases);
+                store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+                finish(inner, id, Some(code));
+                return write_simple_error(write, 502, "Bad Gateway").await;
+            }
+        }
+    }) else {
+        return false;
+    };
+    let expires = up.certificate_expires_at;
+    let _ = inner.row_mut(id, |row| {
+        row.timings = phases;
+        row.certificate_expires_at = expires;
+    });
+    let send_start = Instant::now();
+    let mut head_text = format!("{} {} HTTP/1.1\r\n", method, path);
+    write_headers.retain(|(name, _)| !name.eq_ignore_ascii_case("host"));
+    let host_value = header_value(&capture_headers, "host").unwrap_or_else(|| authority.to_owned());
+    head_text.push_str(&format!("Host: {host_value}\r\n"));
+    for (name, value) in &write_headers {
+        head_text.push_str(name);
+        head_text.push_str(": ");
+        head_text.push_str(value);
+        head_text.push_str("\r\n");
+    }
+    head_text.push_str("Connection: close\r\n\r\n");
+    if up
+        .reader
+        .get_mut()
+        .write_all(head_text.as_bytes())
+        .await
+        .is_err()
+        || (!body.is_empty() && up.reader.get_mut().write_all(&body).await.is_err())
+        || up.reader.get_mut().flush().await.is_err()
+    {
+        let _ = inner.row_mut(id, |row| {
+            row.timings.send_ms = Some(send_start.elapsed().as_millis() as u64);
+        });
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+        finish(inner, id, Some("upstreamWriteFailed"));
+        return write_simple_error(write, 502, "Bad Gateway").await;
+    }
+    let _ = inner.row_mut(id, |row| {
+        row.timings.send_ms = Some(send_start.elapsed().as_millis() as u64);
+    });
+
+    let wait_start = Instant::now();
+    let raw = match read_head_raw(&mut up.reader).await {
+        Some(raw) => raw,
+        None => {
+            let _ = inner.row_mut(id, |row| {
+                row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
+            });
+            store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+            finish(inner, id, Some("upstreamClosed"));
+            return write_simple_error(write, 502, "Bad Gateway").await;
+        }
+    };
+    let Ok(response) = parse_response_head(&raw) else {
+        let _ = inner.row_mut(id, |row| {
+            row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
+        });
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+        finish(inner, id, Some("upstreamProtocol"));
+        return write_simple_error(write, 502, "Bad Gateway").await;
+    };
+    let status = response.status;
+    let initial_content_type = header_value(&response.headers, "content-type")
+        .and_then(|value| value.split(';').next().map(|part| part.trim().to_owned()))
+        .unwrap_or_default();
+    let _ = inner.row_mut(id, |row| {
+        row.status = Some(status);
+        row.reason = response.reason.clone();
+        row.response_version = response.version.clone();
+        row.content_type = initial_content_type.clone();
+        row.response.headers = response.headers.clone();
+        row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
+        row.elapsed_ms = Some(row.started.elapsed().as_millis() as u64);
+    });
+    if status == 101 {
+        let _ = write.write_all(&raw).await;
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+        finish(inner, id, None);
+        return false;
+    }
+    let response_chunked =
+        header_value(&response.headers, "transfer-encoding").is_some_and(|value| {
+            value
+                .split(',')
+                .any(|part| part.trim().eq_ignore_ascii_case("chunked"))
+        });
+    let response_length: Option<u64> = header_value(&response.headers, "content-length")
+        .and_then(|value| value.trim().parse().ok());
+    let no_body = method.eq_ignore_ascii_case("HEAD") || matches!(status, 204 | 304);
+    let until_eof = !no_body && !response_chunked && response_length.is_none();
+    let response_type = initial_content_type.to_ascii_lowercase();
+    let sse = response_type == "text/event-stream";
+    let rewrite_response_edit = RewriteSet::has_response_edit(&rewrite_rules);
+    let needs_buffer = response_rule.is_some() || rewrite_response_edit;
+    let can_buffer =
+        needs_buffer && !sse && !(response_length.is_some_and(|length| length > BODY_LIMIT as u64));
+    if can_buffer {
+        let receive_start = Instant::now();
+        let wire_body = if no_body {
+            Vec::new()
+        } else {
+            match read_body_bytes(&mut up.reader, response_chunked, response_length, until_eof)
+                .await
+            {
+                Ok(body) => body,
+                Err(code) => {
+                    let _ = inner.row_mut(id, |row| {
+                        row.timings.receive_ms = Some(receive_start.elapsed().as_millis() as u64);
+                    });
+                    store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+                    finish(inner, id, Some(code));
+                    return write_simple_error(write, 502, "Bad Gateway").await;
+                }
+            }
+        };
+        let _ = inner.row_mut(id, |row| {
+            row.timings.receive_ms = Some(receive_start.elapsed().as_millis() as u64);
+        });
+        let response_encoding =
+            header_value(&response.headers, "content-encoding").unwrap_or_default();
+        let response_content_type =
+            header_value(&response.headers, "content-type").unwrap_or_default();
+        let view_before = edit_body_view(&response_encoding, &wire_body, &response_content_type);
+        let headers_before = breakpoint_response_headers(&response.headers);
+        let body_preview_before = if view_before.binary {
+            format!("{} bytes", wire_body.len())
+        } else {
+            view_before.text.clone()
+        };
+        let mut state = RewriteResponseState {
+            status,
+            reason: response.reason.clone(),
+            headers: headers_before.clone(),
+            body: wire_body.clone(),
+            body_replaced: false,
+        };
+        apply_rewrite_response(
+            &rewrite_rules,
+            &mut applied,
+            &mut state,
+            &mut changes,
+            status,
+            &response.reason,
+            &headers_before,
+            &body_preview_before,
+            true,
+        );
+        if let Some(rule) = &response_rule {
+            let base_status = state.status;
+            let base_reason = state.reason.clone();
+            let base_encoding =
+                header_value(&state.headers, "content-encoding").unwrap_or_default();
+            let base_content_type =
+                header_value(&state.headers, "content-type").unwrap_or_default();
+            let view = edit_body_view(&base_encoding, &state.body, &base_content_type);
+            let edit_headers = state.headers.clone();
+            let original_length_header = header_value(&state.headers, "content-length");
+            let new = NewPending {
+                flow_id: id,
+                phase: "response".into(),
+                method: method.clone(),
+                url: request_url.clone(),
+                status: Some(base_status),
+                reason: base_reason.clone(),
+                rule_id: rule.id.clone(),
+                rule_name: rule.name.clone(),
+                abort_status: rule.abort_status,
+                abort_body: rule.abort_body.clone(),
+                headers: edit_headers.clone(),
+                body_text: view.text.clone(),
+                body_binary: view.binary,
+                body_size: state.body.len(),
+                encoding: base_encoding,
+                body_decoded: view.decoded,
+                body_decode_error: view.decode_error,
+                body_truncated: view.truncated,
+                body_editable: view.editable,
+            };
+            store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+            let decision = hold_breakpoint(inner, new).await;
+            match decision {
+                BreakpointDecision::Abort {
+                    status: abort_status,
+                    body: abort_body,
+                } => {
+                    let reason = canonical_reason(abort_status).to_owned();
+                    let trace = BreakpointTrace {
+                        phase: "response".into(),
+                        rule_id: rule.id.clone(),
+                        rule_name: rule.name.clone(),
+                        outcome: "aborted".into(),
+                        edited: false,
+                        abort_status: Some(abort_status),
+                    };
+                    return deliver_debug_response(
+                        write,
+                        inner,
+                        id,
+                        "HTTP/1.1".into(),
+                        abort_status,
+                        reason,
+                        abort_response_headers(&abort_body),
+                        abort_body,
+                        false,
+                        Some(trace),
+                    )
+                    .await;
+                }
+                BreakpointDecision::ProxyStopped => return false,
+                decision => {
+                    let (edited_headers, edited_body, new_status, new_reason, timed_out) =
+                        match decision {
+                            BreakpointDecision::Continue {
+                                headers,
+                                body,
+                                status,
+                                reason,
+                            } => (headers, body, status, reason, false),
+                            BreakpointDecision::TimedOut => (None, None, None, None, true),
+                            _ => unreachable!(),
+                        };
+                    let headers_changed = edited_headers
+                        .as_ref()
+                        .is_some_and(|headers| headers != &edit_headers);
+                    let mut final_headers = edited_headers.unwrap_or(edit_headers);
+                    let mut final_body = state.body.clone();
+                    let mut body_edited = false;
+                    if let Some(text) = edited_body
+                        && text != view.text
+                    {
+                        body_edited = true;
+                        final_body = text.into_bytes();
+                    }
+                    if body_edited || state.body_replaced {
+                        final_headers.retain(|(name, _)| {
+                            !name.eq_ignore_ascii_case("content-encoding")
+                                && !name.eq_ignore_ascii_case("transfer-encoding")
+                                && !name.eq_ignore_ascii_case("content-length")
+                        });
+                    } else {
+                        final_headers.retain(|(name, _)| {
+                            !name.eq_ignore_ascii_case("transfer-encoding")
+                                && !name.eq_ignore_ascii_case("content-length")
+                        });
+                    }
+                    let final_status = new_status.unwrap_or(base_status);
+                    let status_changed = final_status != base_status;
+                    let final_reason = match new_reason {
+                        Some(reason) if !reason.trim().is_empty() => reason.trim().to_owned(),
+                        _ if status_changed => canonical_reason(final_status).to_owned(),
+                        _ => base_reason.clone(),
+                    };
+                    let edited = !timed_out && (headers_changed || body_edited || status_changed);
+                    let outcome = if timed_out {
+                        "timedOut"
+                    } else if edited {
+                        "edited"
+                    } else {
+                        "continued"
+                    };
+                    record_breakpoint(inner, id, "response", rule, outcome, edited, None);
+                    let final_no_body =
+                        method.eq_ignore_ascii_case("HEAD") || matches!(final_status, 204 | 304);
+                    let length_header =
+                        header_value(&final_headers, "content-length").or(original_length_header);
+                    let prepared = prepare_response_headers(
+                        final_headers,
+                        final_body.len(),
+                        final_no_body,
+                        method.eq_ignore_ascii_case("HEAD"),
+                        length_header,
+                    );
+                    return deliver_debug_response(
+                        write,
+                        inner,
+                        id,
+                        response.version.clone(),
+                        final_status,
+                        final_reason,
+                        prepared,
+                        final_body,
+                        final_no_body,
+                        None,
+                    )
+                    .await;
+                }
+            }
+        }
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+        let final_no_body =
+            method.eq_ignore_ascii_case("HEAD") || matches!(state.status, 204 | 304);
+        let body_len = state.body.len();
+        let prepared = prepare_response_headers(
+            state.headers,
+            body_len,
+            final_no_body,
+            method.eq_ignore_ascii_case("HEAD"),
+            None,
+        );
+        return deliver_debug_response(
+            write,
+            inner,
+            id,
+            response.version.clone(),
+            state.status,
+            state.reason,
+            prepared,
+            state.body,
+            final_no_body,
+            None,
+        )
+        .await;
+    }
+
+    let receive_start = Instant::now();
+    let headers_before = breakpoint_response_headers(&response.headers);
+    let mut state = RewriteResponseState {
+        status,
+        reason: response.reason.clone(),
+        headers: headers_before.clone(),
+        body: Vec::new(),
+        body_replaced: false,
+    };
+    if rewrite_response_edit {
+        apply_rewrite_response(
+            &rewrite_rules,
+            &mut applied,
+            &mut state,
+            &mut changes,
+            status,
+            &response.reason,
+            &headers_before,
+            "",
+            false,
+        );
+    }
+    store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+    let final_no_body = method.eq_ignore_ascii_case("HEAD") || matches!(state.status, 204 | 304);
+    let mut stream_headers = state.headers.clone();
+    stream_headers.retain(|(name, _)| {
+        !name.eq_ignore_ascii_case("content-length")
+            && !name.eq_ignore_ascii_case("transfer-encoding")
+    });
+    if !final_no_body {
+        if response_chunked {
+            stream_headers.push(("Transfer-Encoding".into(), "chunked".into()));
+        } else if let Some(length) = response_length {
+            stream_headers.push(("Content-Length".into(), length.to_string()));
+        }
+    } else if method.eq_ignore_ascii_case("HEAD")
+        && let Some(length) = header_value(&response.headers, "content-length")
+    {
+        stream_headers.push(("Content-Length".into(), length));
+    }
+    let content_type = header_value(&stream_headers, "content-type")
+        .and_then(|value| value.split(';').next().map(|part| part.trim().to_owned()))
+        .unwrap_or_default();
+    let _ = inner.row_mut(id, |row| {
+        row.status = Some(state.status);
+        row.reason = state.reason.clone();
+        row.content_type = content_type;
+        row.response.headers = stream_headers.clone();
+    });
+    let mut downstream_headers = stream_headers;
+    if write_response_head(
+        write,
+        &response.version,
+        state.status,
+        &state.reason,
+        &mut downstream_headers,
+        false,
+    )
+    .await
+    .is_err()
+    {
+        finish(inner, id, Some("clientWriteFailed"));
+        return false;
+    }
+    let body_result = if final_no_body {
+        Ok(())
+    } else if response_chunked {
+        relay_chunked_from(&mut up.reader, write, inner, id, true).await
+    } else if let Some(length) = response_length {
+        relay_exact_from(&mut up.reader, write, length, inner, id, true).await
+    } else {
+        relay_to_end(&mut up.reader, write, inner, id).await
+    };
+    let error = body_result.err().map(|_| "responseRelayFailed");
+    let _ = inner.row_mut(id, |row| {
+        row.timings.receive_ms = Some(receive_start.elapsed().as_millis() as u64);
+    });
+    finish(inner, id, error);
+    false
+}
+
 async fn serve_request<R, W>(
     read: &mut R,
     write: &mut W,
@@ -3233,6 +4968,37 @@ where
     {
         finish(inner, id, Some("clientWriteFailed"));
         return false;
+    }
+    if !websocket {
+        let path_only = path.split('?').next().unwrap_or("/");
+        let context = MatchContext {
+            host: &host,
+            method: &head.method,
+            path: path_only,
+            headers: &head.headers,
+        };
+        let request_rule = inner.match_breakpoint(&context, "request");
+        let response_rule = inner.match_breakpoint(&context, "response");
+        let rewrite_rules = inner.match_rewrites(&context);
+        if request_rule.is_some() || response_rule.is_some() || !rewrite_rules.is_empty() {
+            return serve_debug_request(
+                read,
+                write,
+                head,
+                inner,
+                target,
+                id,
+                &request_scheme,
+                &host,
+                port,
+                &path,
+                &authority,
+                request_rule,
+                response_rule,
+                rewrite_rules,
+            )
+            .await;
+        }
     }
     let mut outgoing = Vec::with_capacity(head.headers.len() + 2);
     for (name, value) in &head.headers {
@@ -3980,7 +5746,7 @@ fn parse_chunk_size(line: &[u8]) -> io::Result<usize> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "chunk size"))
 }
 
-fn finish(inner: &Arc<Inner>, id: u64, error: Option<&str>) {
+fn finish(inner: &Inner, id: u64, error: Option<&str>) {
     let _ = inner.row_mut(id, |row| {
         row.request.ended = true;
         row.response.ended = true;
@@ -4911,6 +6677,9 @@ mod tests {
                 size: 2,
                 truncated: false,
             }],
+            breakpoint: None,
+            rewrite: None,
+            origin: None,
         };
         let value = har_entry(&row, false);
         assert_eq!(value["startedDateTime"], "2000-01-01T00:00:00.123Z");
@@ -5843,5 +7612,1060 @@ mod tests {
         );
         let certificate = sequence(&tbs);
         assert_eq!(certificate_not_after(&certificate), Some(expected));
+    }
+
+    async fn wait_for_pending(traffic: &Traffic, count: usize) -> Vec<PendingBreakpoint> {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let pending = traffic.pending_breakpoints();
+            if pending.len() >= count {
+                return pending;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "expected {count} pending breakpoints, found {pending:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    async fn read_origin_request(stream: &mut TcpStream) -> String {
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        loop {
+            stream.read_exact(&mut byte).await.unwrap();
+            head.push(byte[0]);
+            if head.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&head).into_owned();
+        let length = text
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())?
+            })
+            .unwrap_or(0);
+        let mut body = vec![0u8; length];
+        if length > 0 {
+            stream.read_exact(&mut body).await.unwrap();
+        }
+        format!("{text}{}", String::from_utf8_lossy(&body))
+    }
+
+    async fn origin_reply(listener: TcpListener, response: &'static [u8]) -> String {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let seen = read_origin_request(&mut stream).await;
+        stream.write_all(response).await.unwrap();
+        let _ = stream.flush().await;
+        seen
+    }
+
+    fn std_origin_reply(response: &'static [u8]) -> (u16, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                stream.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+                if head.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&head).into_owned();
+            let length = text
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())?
+                })
+                .unwrap_or(0);
+            let mut body = vec![0u8; length];
+            if length > 0 {
+                stream.read_exact(&mut body).unwrap();
+            }
+            let seen = format!("{text}{}", String::from_utf8_lossy(&body));
+            stream.write_all(response).unwrap();
+            let _ = stream.flush();
+            seen
+        });
+        (port, handle)
+    }
+
+    async fn proxy_request(proxy_port: u16, request: String) -> String {
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy_port))
+            .await
+            .unwrap();
+        client.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).await.unwrap();
+        String::from_utf8_lossy(&response).into_owned()
+    }
+
+    fn breakpoint_rule(channel: &str, phase: &str, path: &str) -> serde_json::Value {
+        json!({
+            "id": format!("bp-{channel}"),
+            "name": format!("rule-{channel}"),
+            "enabled": true,
+            "phase": phase,
+            "match": {"host": "127.0.0.1", "method": "", "path": path, "pathMatch": "prefix"},
+            "abortStatus": 503,
+            "abortBody": "halted"
+        })
+    }
+
+    fn with_header(
+        headers: Vec<(String, String)>,
+        name: &str,
+        value: &str,
+    ) -> Vec<(String, String)> {
+        let mut headers = headers;
+        headers.retain(|(existing, _)| !existing.eq_ignore_ascii_case(name));
+        headers.push((name.to_owned(), value.to_owned()));
+        headers
+    }
+
+    #[test]
+    fn breakpoint_edits_request_sends_headers_body_and_content_length() {
+        let dir = temp_dir("bp-request");
+        let traffic = Traffic::new(&dir);
+        assert!(
+            traffic
+                .configure_breakpoints(&[breakpoint_rule("req", "request", "/submit")])
+                .is_empty()
+        );
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (seen, response, detail) = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(origin_reply(
+                listener,
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\norigin-ok",
+            ));
+            let client = tokio::spawn(proxy_request(
+                proxy_port,
+                format!(
+                    "POST http://127.0.0.1:{origin_port}/submit HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
+                ),
+            ));
+            let pending = wait_for_pending(&traffic, 1).await;
+            let id = pending[0].id;
+            let flow = pending[0].flow_id;
+            assert_eq!(pending[0].phase, "request");
+            let detail = traffic.breakpoint_detail(id).unwrap();
+            assert_eq!(detail.body_text, "hello");
+            assert!(detail.pending.editable);
+            assert_eq!(
+                detail
+                    .headers
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                    .map(|(_, value)| value.as_str()),
+                Some("5")
+            );
+            let headers = with_header(detail.headers.clone(), "X-Edited", "yes");
+            traffic
+                .resolve_breakpoint(
+                    id,
+                    BreakpointResolve {
+                        action: "continue".into(),
+                        headers: Some(headers),
+                        body: Some("edited".into()),
+                        ..BreakpointResolve::default()
+                    },
+                )
+                .unwrap();
+            let response = client.await.unwrap();
+            let seen = origin.await.unwrap();
+            (seen, response, traffic.detail(flow).unwrap())
+        });
+        assert!(seen.starts_with("POST /submit HTTP/1.1\r\n"));
+        assert!(seen.contains("X-Edited: yes\r\n"));
+        assert!(seen.contains("Content-Length: 6\r\n"));
+        assert!(!seen.contains("Content-Length: 5"));
+        assert!(seen.ends_with("edited"));
+        assert!(response.contains("200 OK"));
+        assert!(response.ends_with("origin-ok"));
+        let trace = detail.summary.breakpoint.as_ref().unwrap();
+        assert_eq!(trace.outcome, "edited");
+        assert!(trace.edited);
+        assert_eq!(detail.request.text, "edited");
+        assert!(traffic.pending_breakpoints().is_empty());
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn breakpoint_edits_response_status_headers_and_body() {
+        let dir = temp_dir("bp-response");
+        let traffic = Traffic::new(&dir);
+        assert!(
+            traffic
+                .configure_breakpoints(&[breakpoint_rule("res", "response", "/res")])
+                .is_empty()
+        );
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (response, flow_detail) = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(origin_reply(
+                listener,
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+            ));
+            let client = tokio::spawn(proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/res HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            ));
+            let pending = wait_for_pending(&traffic, 1).await;
+            let id = pending[0].id;
+            let flow = pending[0].flow_id;
+            let detail = traffic.breakpoint_detail(id).unwrap();
+            assert_eq!(detail.body_text, "hello");
+            assert_eq!(detail.status, Some(200));
+            let headers = with_header(detail.headers.clone(), "X-Response", "yes");
+            traffic
+                .resolve_breakpoint(
+                    id,
+                    BreakpointResolve {
+                        action: "continue".into(),
+                        headers: Some(headers),
+                        body: Some("world!".into()),
+                        status: Some(201),
+                        reason: Some("Created".into()),
+                        ..BreakpointResolve::default()
+                    },
+                )
+                .unwrap();
+            let response = client.await.unwrap();
+            let seen = origin.await.unwrap();
+            assert!(seen.starts_with("GET /res HTTP/1.1"));
+            (response, traffic.detail(flow).unwrap())
+        });
+        assert!(
+            response.starts_with("HTTP/1.1 201 Created\r\n"),
+            "{response}"
+        );
+        assert!(response.contains("X-Response: yes\r\n"));
+        assert!(response.contains("Content-Length: 6\r\n"));
+        assert!(!response.contains("Content-Length: 5"));
+        assert!(response.ends_with("world!"));
+        assert_eq!(flow_detail.summary.status, Some(201));
+        assert_eq!(flow_detail.response.text, "world!");
+        let trace = flow_detail.summary.breakpoint.as_ref().unwrap();
+        assert_eq!(trace.phase, "response");
+        assert_eq!(trace.outcome, "edited");
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn breakpoint_abort_returns_the_rule_status_and_body_without_upstream() {
+        let dir = temp_dir("bp-abort");
+        let traffic = Traffic::new(&dir);
+        assert!(
+            traffic
+                .configure_breakpoints(&[breakpoint_rule("abort", "request", "/halt")])
+                .is_empty()
+        );
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (response, detail) = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let client = tokio::spawn(proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/halt HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            ));
+            let pending = wait_for_pending(&traffic, 1).await;
+            assert_eq!(pending[0].abort_status, 503);
+            assert_eq!(pending[0].abort_body, "halted");
+            let id = pending[0].id;
+            let flow = pending[0].flow_id;
+            traffic
+                .resolve_breakpoint(
+                    id,
+                    BreakpointResolve {
+                        action: "abort".into(),
+                        ..BreakpointResolve::default()
+                    },
+                )
+                .unwrap();
+            let response = client.await.unwrap();
+            assert!(
+                tokio::time::timeout(Duration::from_millis(150), listener.accept())
+                    .await
+                    .is_err(),
+                "an aborted request must not reach upstream"
+            );
+            (response, traffic.detail(flow).unwrap())
+        });
+        assert!(
+            response.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+            "{response}"
+        );
+        assert!(response.contains("Content-Length: 6\r\n"));
+        assert!(response.ends_with("halted"));
+        assert_eq!(detail.summary.status, Some(503));
+        assert_eq!(detail.response.text, "halted");
+        let trace = detail.summary.breakpoint.as_ref().unwrap();
+        assert_eq!(trace.outcome, "aborted");
+        assert_eq!(trace.abort_status, Some(503));
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn breakpoint_timeout_continues_with_the_original_flow() {
+        let dir = temp_dir("bp-timeout");
+        let traffic = Traffic::new(&dir);
+        traffic.set_breakpoint_timeout_ms(100);
+        assert!(
+            traffic
+                .configure_breakpoints(&[breakpoint_rule("timeout", "request", "/slow")])
+                .is_empty()
+        );
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (response, seen, detail) = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(origin_reply(
+                listener,
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            ));
+            let client = tokio::spawn(proxy_request(
+                proxy_port,
+                format!(
+                    "POST http://127.0.0.1:{origin_port}/slow HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nContent-Length: 4\r\nConnection: close\r\n\r\norig"
+                ),
+            ));
+            let pending = wait_for_pending(&traffic, 1).await;
+            let flow = pending[0].flow_id;
+            let response = client.await.unwrap();
+            let seen = origin.await.unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                let detail = traffic.detail(flow).unwrap();
+                if detail.summary.finished && detail.summary.breakpoint.is_some() {
+                    break (response, seen, detail);
+                }
+                assert!(Instant::now() < deadline, "timed out flow was not finished");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        assert!(response.contains("200 OK"));
+        assert!(response.ends_with("ok"));
+        assert!(seen.ends_with("orig"));
+        assert!(traffic.pending_breakpoints().is_empty());
+        let trace = detail.summary.breakpoint.as_ref().unwrap();
+        assert_eq!(trace.outcome, "timedOut");
+        assert!(!trace.edited);
+        assert!(detail.summary.error.is_none());
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn breakpoint_holds_multiple_flows_and_edits_do_not_mix() {
+        let dir = temp_dir("bp-concurrent");
+        let traffic = Traffic::new(&dir);
+        assert!(
+            traffic
+                .configure_breakpoints(&[breakpoint_rule("multi", "request", "/c/")])
+                .is_empty()
+        );
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let seen = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(async move {
+                let mut seen = Vec::new();
+                for _ in 0..2 {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let request = read_origin_request(&mut stream).await;
+                    stream
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                        )
+                        .await
+                        .unwrap();
+                    let _ = stream.flush().await;
+                    seen.push(request);
+                }
+                seen
+            });
+            let one = tokio::spawn(proxy_request(
+                proxy_port,
+                format!(
+                    "POST http://127.0.0.1:{origin_port}/c/one HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nContent-Length: 3\r\nConnection: close\r\n\r\none"
+                ),
+            ));
+            let two = tokio::spawn(proxy_request(
+                proxy_port,
+                format!(
+                    "POST http://127.0.0.1:{origin_port}/c/two HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nContent-Length: 3\r\nConnection: close\r\n\r\ntwo"
+                ),
+            ));
+            let pending = wait_for_pending(&traffic, 2).await;
+            assert_ne!(pending[0].id, pending[1].id);
+            let mut first = None;
+            let mut second = None;
+            for entry in &pending {
+                let detail = traffic.breakpoint_detail(entry.id).unwrap();
+                if detail.pending.url.ends_with("/c/one") {
+                    assert_eq!(detail.body_text, "one");
+                    first = Some((entry.id, detail));
+                } else if detail.pending.url.ends_with("/c/two") {
+                    assert_eq!(detail.body_text, "two");
+                    second = Some((entry.id, detail));
+                }
+            }
+            let (first_id, first_detail) = first.expect("first pending flow");
+            let (second_id, second_detail) = second.expect("second pending flow");
+            traffic
+                .resolve_breakpoint(
+                    first_id,
+                    BreakpointResolve {
+                        action: "continue".into(),
+                        headers: Some(first_detail.headers),
+                        body: Some("ONE".into()),
+                        ..BreakpointResolve::default()
+                    },
+                )
+                .unwrap();
+            traffic
+                .resolve_breakpoint(
+                    second_id,
+                    BreakpointResolve {
+                        action: "continue".into(),
+                        headers: Some(second_detail.headers),
+                        body: Some("TWO".into()),
+                        ..BreakpointResolve::default()
+                    },
+                )
+                .unwrap();
+            assert!(one.await.unwrap().contains("200 OK"));
+            assert!(two.await.unwrap().contains("200 OK"));
+            origin.await.unwrap()
+        });
+        assert_eq!(seen.len(), 2);
+        let one = seen
+            .iter()
+            .find(|request| request.starts_with("POST /c/one"))
+            .expect("one request");
+        let two = seen
+            .iter()
+            .find(|request| request.starts_with("POST /c/two"))
+            .expect("two request");
+        assert!(one.contains("Content-Length: 3\r\n"));
+        assert!(one.ends_with("ONE"));
+        assert!(two.contains("Content-Length: 3\r\n"));
+        assert!(two.ends_with("TWO"));
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stopping_the_proxy_finishes_pending_breakpoints() {
+        let dir = temp_dir("bp-stop");
+        let traffic = Traffic::new(&dir);
+        assert!(
+            traffic
+                .configure_breakpoints(&[breakpoint_rule("stop", "request", "/stop")])
+                .is_empty()
+        );
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let client = tokio::spawn(proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/stop HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            ));
+            let pending = wait_for_pending(&traffic, 1).await;
+            let flow = pending[0].flow_id;
+            traffic.stop();
+            let _ = tokio::time::timeout(Duration::from_secs(1), client).await;
+            assert!(traffic.pending_breakpoints().is_empty());
+            let detail = traffic.detail(flow).unwrap();
+            assert_eq!(detail.summary.error.as_deref(), Some("breakpointStopped"));
+            assert_eq!(
+                detail.summary.breakpoint.as_ref().unwrap().outcome,
+                "proxyStopped"
+            );
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolving_unknown_or_invalid_breakpoint_edits_reports_errors() {
+        let dir = temp_dir("bp-errors");
+        let traffic = Traffic::new(&dir);
+        assert_eq!(
+            traffic
+                .resolve_breakpoint(
+                    7,
+                    BreakpointResolve {
+                        action: "continue".into(),
+                        ..BreakpointResolve::default()
+                    },
+                )
+                .err(),
+            Some("notFound")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn rewrite_group(
+        name: &str,
+        enabled: bool,
+        path: &str,
+        actions: serde_json::Value,
+    ) -> serde_json::Value {
+        json!({
+            "id": format!("g-{name}"),
+            "name": name,
+            "enabled": enabled,
+            "rules": [{
+                "id": format!("r-{name}"),
+                "name": format!("rule-{name}"),
+                "enabled": true,
+                "match": {"host": "127.0.0.1", "path": path, "pathMatch": "prefix"},
+                "actions": actions
+            }]
+        })
+    }
+
+    #[test]
+    fn rewrite_changes_request_headers_response_status_headers_and_body() {
+        let dir = temp_dir("rw-edit");
+        let traffic = Traffic::new(&dir);
+        let errors = traffic.configure_rewrites(&[rewrite_group(
+            "edit",
+            true,
+            "/rw",
+            json!({
+                "requestHeaders": [{"op": "set", "name": "X-Rewrite", "value": "yes"}],
+                "responseHeaders": [{"op": "add", "name": "X-Out", "value": "rule"}],
+                "responseStatus": 201,
+                "contentType": "application/json",
+                "responseBody": "{\"rewritten\":true}"
+            }),
+        )]);
+        assert!(errors.is_empty(), "{errors:?}");
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (seen, response, detail) = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(origin_reply(
+                listener,
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+            ));
+            let response = proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/rw HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await;
+            let seen = origin.await.unwrap();
+            let rows = traffic.snapshot(0).rows.unwrap();
+            let id = rows.first().unwrap().id;
+            (seen, response, traffic.detail(id).unwrap())
+        });
+        assert!(seen.starts_with("GET /rw HTTP/1.1"));
+        assert!(seen.contains("X-Rewrite: yes\r\n"));
+        assert!(
+            response.starts_with("HTTP/1.1 201 Created\r\n"),
+            "{response}"
+        );
+        assert!(response.contains("Content-Type: application/json\r\n"));
+        assert!(response.contains("X-Out: rule\r\n"));
+        assert!(response.contains("Content-Length: 18\r\n"));
+        assert!(response.ends_with("{\"rewritten\":true}"));
+        assert_eq!(detail.summary.status, Some(201));
+        assert_eq!(detail.response.text, "{\"rewritten\":true}");
+        assert!(detail.request.text.is_empty());
+        let trace = detail.summary.rewrite.as_ref().expect("rewrite trace");
+        assert_eq!(trace.applied_rules.len(), 1);
+        assert_eq!(trace.applied_rules[0].id, "r-edit");
+        assert!(trace.applied_rules[0].changed);
+        assert!(
+            trace
+                .changes
+                .iter()
+                .any(|change| change.field == "requestHeaders"
+                    && change.after.contains("X-Rewrite: yes"))
+        );
+        assert!(trace.changes.iter().any(
+            |change| change.field == "responseHeaders" && change.after.contains("X-Out: rule")
+        ));
+        assert!(trace.changes.iter().any(|change| change.field == "status"
+            && change.before == "200 OK"
+            && change.after == "201 Created"));
+        assert!(
+            trace
+                .changes
+                .iter()
+                .any(|change| change.field == "body" && change.after == "{\"rewritten\":true}")
+        );
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rewrite_mock_skips_upstream_and_applies_its_delay() {
+        let dir = temp_dir("rw-mock");
+        let traffic = Traffic::new(&dir);
+        let errors = traffic.configure_rewrites(&[rewrite_group(
+            "mock",
+            true,
+            "/mock",
+            json!({
+                "mock": {
+                    "status": 202,
+                    "headers": [["Content-Type", "text/plain"]],
+                    "body": "mocked"
+                },
+                "delayMs": 80
+            }),
+        )]);
+        assert!(errors.is_empty(), "{errors:?}");
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (elapsed, response, detail) = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let started = Instant::now();
+            let response = proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/mock HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await;
+            let elapsed = started.elapsed();
+            assert!(
+                tokio::time::timeout(Duration::from_millis(120), listener.accept())
+                    .await
+                    .is_err(),
+                "a mock response must not contact upstream"
+            );
+            let rows = traffic.snapshot(0).rows.unwrap();
+            let id = rows.first().unwrap().id;
+            (elapsed, response, traffic.detail(id).unwrap())
+        });
+        assert!(
+            elapsed >= Duration::from_millis(70),
+            "delay was not applied: {elapsed:?}"
+        );
+        assert!(
+            response.starts_with("HTTP/1.1 202 Accepted\r\n"),
+            "{response}"
+        );
+        assert!(response.contains("Content-Type: text/plain\r\n"));
+        assert!(response.contains("Content-Length: 6\r\n"));
+        assert!(response.ends_with("mocked"));
+        assert_eq!(detail.summary.status, Some(202));
+        assert_eq!(detail.response.text, "mocked");
+        let trace = detail.summary.rewrite.as_ref().expect("rewrite trace");
+        assert_eq!(trace.delayed_ms, 80);
+        assert_eq!(trace.applied_rules[0].delayed_ms, 80);
+        assert!(trace.applied_rules[0].changed);
+        assert!(trace.changes.iter().any(|change| change.field == "mock"));
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rewrite_priority_toggles_and_invalid_rules_keep_the_previous_rules() {
+        let dir = temp_dir("rw-priority");
+        let traffic = Traffic::new(&dir);
+        let first = rewrite_group(
+            "first",
+            true,
+            "/pick",
+            json!({"mock": {"status": 200, "body": "first"}}),
+        );
+        let second = rewrite_group(
+            "second",
+            true,
+            "/pick",
+            json!({"mock": {"status": 201, "body": "second"}}),
+        );
+        assert!(
+            traffic
+                .configure_rewrites(&[first.clone(), second.clone()])
+                .is_empty()
+        );
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let first_response = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/pick HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await
+        });
+        assert!(first_response.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(first_response.ends_with("first"));
+        let invalid = rewrite_group("bad", true, "/pick", json!({"responseStatus": 99}));
+        let errors = traffic.configure_rewrites(&[invalid]);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].reason, "invalidResponseStatus");
+        // The previous groups stay active after an invalid save.
+        let still_first = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/pick HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await
+        });
+        assert!(still_first.ends_with("first"));
+        // Disabling the group makes the request go upstream instead.
+        let disabled = rewrite_group(
+            "first",
+            false,
+            "/pick",
+            json!({"mock": {"status": 200, "body": "first"}}),
+        );
+        assert!(traffic.configure_rewrites(&[disabled]).is_empty());
+        let upstream = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(origin_reply(
+                listener,
+                b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nupstream",
+            ));
+            let response = proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/pick HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await;
+            let seen = origin.await.unwrap();
+            (response, seen)
+        });
+        assert!(upstream.0.ends_with("upstream"));
+        assert!(upstream.1.starts_with("GET /pick"));
+        let rows = traffic.snapshot(0).rows.unwrap();
+        assert!(rows.first().unwrap().rewrite.is_none());
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rewrite_replaces_compressed_response_body_uncompressed() {
+        use std::io::Write as _;
+        let dir = temp_dir("rw-compressed");
+        let traffic = Traffic::new(&dir);
+        let errors = traffic.configure_rewrites(&[rewrite_group(
+            "plain",
+            true,
+            "/gzip",
+            json!({"responseBody": "plain"}),
+        )]);
+        assert!(errors.is_empty());
+        let proxy_port = traffic.start(0).unwrap().port;
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gzip.write_all(b"compressed").unwrap();
+        let compressed = gzip.finish().unwrap();
+        let mut origin_response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            compressed.len()
+        )
+        .into_bytes();
+        origin_response.extend_from_slice(&compressed);
+        let response = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+                let origin_port = listener.local_addr().unwrap().port();
+                let origin = tokio::spawn(async move {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let _ = read_origin_request(&mut stream).await;
+                    stream.write_all(&origin_response).await.unwrap();
+                    let _ = stream.flush().await;
+                });
+                let response = proxy_request(
+                    proxy_port,
+                    format!(
+                        "GET http://127.0.0.1:{origin_port}/gzip HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                    ),
+                )
+                .await;
+                origin.await.unwrap();
+                response
+            });
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(!response.contains("Content-Encoding"));
+        assert!(response.contains("Content-Length: 5\r\n"));
+        assert!(response.ends_with("plain"));
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn send_request_replays_edited_get_and_leaves_the_original_unchanged() {
+        let dir = temp_dir("compose-replay");
+        let traffic = Traffic::new(&dir);
+        let (origin_port, origin) = std_origin_reply(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+        );
+        let har = sample_har(json!([{
+            "startedDateTime": "2000-01-01T00:00:00.000Z",
+            "time": 3,
+            "request": {
+                "method": "GET",
+                "url": format!("http://127.0.0.1:{origin_port}/original"),
+                "httpVersion": "HTTP/1.1",
+                "headers": [
+                    {"name": "Host", "value": format!("127.0.0.1:{origin_port}")},
+                    {"name": "X-Keep", "value": "original"},
+                    {"name": "X-Drop", "value": "gone"},
+                    {"name": "Accept-Encoding", "value": "gzip"}
+                ],
+                "bodySize": 0
+            },
+            "response": {"status": 200}
+        }]));
+        assert_eq!(traffic.import_har(&har), Ok(1));
+        let before = traffic.detail(1).unwrap();
+        let draft = traffic.replay_request(1).expect("replay draft");
+        assert_eq!(draft.source_id, Some(1));
+        assert_eq!(draft.kind.as_deref(), Some("replay"));
+        assert!(
+            draft
+                .headers
+                .iter()
+                .all(|(name, _)| !name.eq_ignore_ascii_case("host")
+                    && !name.eq_ignore_ascii_case("accept-encoding"))
+        );
+        let id = traffic
+            .send_request(ReplayRequest {
+                method: "get".into(),
+                url: format!("http://127.0.0.1:{origin_port}/edited?x=1"),
+                headers: vec![
+                    ("X-Keep".into(), "one".into()),
+                    ("X-New".into(), "added".into()),
+                    ("x-keep".into(), "two".into()),
+                ],
+                body: String::new(),
+                source_id: Some(1),
+                kind: Some("replay".into()),
+            })
+            .unwrap();
+        assert_eq!(id, 2);
+        let request_text = origin.join().unwrap();
+        let after = traffic.detail(1).unwrap();
+        let response_text = traffic.detail(2).unwrap();
+        assert_eq!(before.summary.url, after.summary.url);
+        assert_eq!(before.request.text, after.request.text);
+        assert_eq!(
+            serde_json::to_value(&before.request.headers).unwrap(),
+            serde_json::to_value(&after.request.headers).unwrap()
+        );
+        assert!(request_text.starts_with("GET /edited?x=1 HTTP/1.1\r\n"));
+        assert!(request_text.contains("X-Keep: one\r\nX-New: added\r\nx-keep: two\r\n"));
+        assert!(!request_text.contains("X-Drop"));
+        assert!(request_text.contains("Host: 127.0.0.1:"));
+        assert!(!request_text.contains("Accept-Encoding"));
+        assert_eq!(response_text.summary.status, Some(200));
+        assert_eq!(response_text.response.text, "ok");
+        assert_eq!(
+            response_text.summary.origin,
+            Some(RequestOrigin {
+                kind: "replay".into(),
+                source_id: Some(1)
+            })
+        );
+        let request_headers: Vec<(String, String)> = response_text
+            .request
+            .headers
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        assert_eq!(
+            request_headers[0].0, "Host",
+            "captured request keeps the generated Host first"
+        );
+        assert_eq!(
+            request_headers[1..],
+            [
+                ("X-Keep".into(), "one".into()),
+                ("X-New".into(), "added".into()),
+                ("x-keep".into(), "two".into()),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn send_request_composes_a_post_with_a_utf8_body_and_byte_content_length() {
+        let dir = temp_dir("compose-post");
+        let traffic = Traffic::new(&dir);
+        let (origin_port, origin) = std_origin_reply(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+        );
+        let id = traffic
+            .send_request(ReplayRequest {
+                method: "post".into(),
+                url: format!("http://127.0.0.1:{origin_port}/submit"),
+                headers: vec![
+                    ("Content-Type".into(), "text/plain; charset=utf-8".into()),
+                    ("X-Multi".into(), "a".into()),
+                    ("x-multi".into(), "b".into()),
+                ],
+                body: "héllo".into(),
+                source_id: None,
+                kind: Some("compose".into()),
+            })
+            .unwrap();
+        let seen = origin.join().unwrap();
+        let detail = traffic.detail(id).unwrap();
+        assert!(seen.starts_with("POST /submit HTTP/1.1\r\n"));
+        assert!(seen.contains("Content-Length: 6\r\n"));
+        assert!(seen.ends_with("héllo"));
+        assert_eq!(detail.request.text, "héllo");
+        assert_eq!(detail.summary.origin.as_ref().unwrap().kind, "compose");
+        assert_eq!(detail.summary.origin.as_ref().unwrap().source_id, None);
+        assert_eq!(detail.summary.status, Some(200));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn send_request_validates_url_method_headers_and_records_timeouts() {
+        let dir = temp_dir("compose-errors");
+        let traffic = Traffic::new(&dir);
+        for (request, code) in [
+            (
+                ReplayRequest {
+                    url: "ftp://example.test/a".into(),
+                    ..ReplayRequest::default()
+                },
+                "invalidUrl",
+            ),
+            (
+                ReplayRequest {
+                    url: "https://".into(),
+                    ..ReplayRequest::default()
+                },
+                "invalidUrl",
+            ),
+            (
+                ReplayRequest {
+                    method: "BAD METHOD".into(),
+                    url: "http://127.0.0.1:9/".into(),
+                    ..ReplayRequest::default()
+                },
+                "invalidMethod",
+            ),
+            (
+                ReplayRequest {
+                    url: "http://127.0.0.1:9/".into(),
+                    headers: vec![("Bad Header".into(), "1".into())],
+                    ..ReplayRequest::default()
+                },
+                "invalidHeader",
+            ),
+            (
+                ReplayRequest {
+                    url: "http://127.0.0.1:9/".into(),
+                    headers: vec![("X-A".into(), "1\r\nInjected: yes".into())],
+                    ..ReplayRequest::default()
+                },
+                "invalidHeader",
+            ),
+        ] {
+            assert_eq!(traffic.send_request(request).err(), Some(code), "{code}");
+        }
+        let too_many: Vec<(String, String)> = (0..201)
+            .map(|index| (format!("X-{index}"), "1".into()))
+            .collect();
+        assert_eq!(
+            traffic
+                .send_request(ReplayRequest {
+                    url: "http://127.0.0.1:9/".into(),
+                    headers: too_many,
+                    ..ReplayRequest::default()
+                })
+                .err(),
+            Some("tooManyHeaders")
+        );
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            if let Ok((_stream, _)) = listener.accept() {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        });
+        traffic.set_replay_timeout_ms(100);
+        let id = traffic
+            .send_request(ReplayRequest {
+                url: format!("http://127.0.0.1:{port}/slow"),
+                ..ReplayRequest::default()
+            })
+            .unwrap();
+        let detail = traffic.detail(id).unwrap();
+        assert_eq!(detail.summary.error.as_deref(), Some("replayTimeout"));
+        assert_eq!(detail.summary.origin.as_ref().unwrap().kind, "compose");
+        let _ = server.join();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

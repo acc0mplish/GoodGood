@@ -5,6 +5,11 @@ use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
 
+mod compose;
+mod debug;
+mod rewrite;
+pub(in crate::frontend) use debug::TrafficDebugUi;
+
 const ROW_HEIGHT: f32 = 30.;
 const HEADER_HEIGHT: f32 = 26.;
 const METHOD_WIDTH: f32 = 42.;
@@ -559,6 +564,17 @@ fn row_error_key(code: &str) -> Option<&'static str> {
         "replayConnectFailed" => Some("connections.traffic.error.replayConnectFailed"),
         "replayTlsFailed" => Some("connections.traffic.error.replayTlsFailed"),
         "replayResponseFailed" => Some("connections.traffic.error.replayResponseFailed"),
+        "breakpointStopped" => Some("connections.traffic.error.breakpointStopped"),
+        "bodyNotEditable" => Some("connections.traffic.error.bodyNotEditable"),
+        "invalidAction" => Some("connections.traffic.error.invalidAction"),
+        "invalidStatus" => Some("connections.traffic.error.invalidStatus"),
+        "invalidReason" => Some("connections.traffic.error.invalidReason"),
+        "tooManyHeaders" => Some("connections.traffic.error.tooManyHeaders"),
+        "invalidHeader" => Some("connections.traffic.error.invalidHeader"),
+        "headerTooLarge" => Some("connections.traffic.error.headerTooLarge"),
+        "invalidUrl" => Some("connections.traffic.error.invalidUrl"),
+        "invalidMethod" => Some("connections.traffic.error.invalidMethod"),
+        "requestBodyTooLarge" => Some("connections.traffic.error.requestBodyTooLarge"),
         _ => None,
     }
 }
@@ -606,6 +622,17 @@ pub(in crate::frontend) fn error_key(code: &str) -> &'static str {
         "replayConnectFailed" => "connections.traffic.error.replayConnectFailed",
         "replayTlsFailed" => "connections.traffic.error.replayTlsFailed",
         "replayResponseFailed" => "connections.traffic.error.replayResponseFailed",
+        "breakpointStopped" => "connections.traffic.error.breakpointStopped",
+        "bodyNotEditable" => "connections.traffic.error.bodyNotEditable",
+        "invalidAction" => "connections.traffic.error.invalidAction",
+        "invalidStatus" => "connections.traffic.error.invalidStatus",
+        "invalidReason" => "connections.traffic.error.invalidReason",
+        "tooManyHeaders" => "connections.traffic.error.tooManyHeaders",
+        "invalidHeader" => "connections.traffic.error.invalidHeader",
+        "headerTooLarge" => "connections.traffic.error.headerTooLarge",
+        "invalidUrl" => "connections.traffic.error.invalidUrl",
+        "invalidMethod" => "connections.traffic.error.invalidMethod",
+        "requestBodyTooLarge" => "connections.traffic.error.requestBodyTooLarge",
         _ => "connections.traffic.error.failed",
     }
 }
@@ -1273,6 +1300,7 @@ impl Desktop {
                 );
             }
         }
+        self.traffic_debug_arrived(&value, window, cx);
         cx.notify();
     }
 
@@ -2572,7 +2600,6 @@ impl Desktop {
                                     let menu_view = owner.clone();
                                     let menu_host = text(row, "host").to_owned();
                                     let menu_url = text(row, "url").to_owned();
-                                    let menu_method = method.clone();
                                     let compare_menu = match compare {
                                         Some(current) if current == id => {
                                             label("connections.traffic.compareClear")
@@ -2617,12 +2644,8 @@ impl Desktop {
                                                         MenuItem::new(
                                                             label("connections.traffic.replay"),
                                                             Action::Traffic(
-                                                                "replay".into(),
-                                                                json!({
-                                                                    "id": id,
-                                                                    "method": menu_method.clone(),
-                                                                    "url": menu_url.clone(),
-                                                                }),
+                                                                "composeFrom".into(),
+                                                                json!({"id": id}),
                                                             ),
                                                         )
                                                         .icon("RefreshIcon"),
@@ -2690,6 +2713,10 @@ impl Desktop {
                                                 .text_color(if failed { p.danger } else { p.ink })
                                                 .truncate()
                                                 .child(method),
+                                        )
+                                        .when_some(
+                                            debug::traffic_debug_badge(row, &p),
+                                            |line, badge| line.child(badge),
                                         )
                                         .child(
                                             div()
@@ -2916,6 +2943,7 @@ impl Desktop {
         let guide = self
             .traffic_guide
             .then(|| self.traffic_guide_panel(&address, running, ca_trusted, cx));
+        let debug_bar = self.traffic_debug_bar(cx);
         let mut panel = div()
             .flex_1()
             .min_h_0()
@@ -2931,7 +2959,11 @@ impl Desktop {
             .rounded(px(8.))
             .overflow_hidden()
             .bg(p.layer)
-            .child(strip);
+            .child(strip)
+            .child(debug_bar);
+        if let Some(debug_view) = self.traffic_debug_view(window, cx) {
+            panel = panel.child(debug_view);
+        }
         if let Some(diagnosis_panel) = self.traffic_diagnosis_panel(window, cx) {
             panel = panel.child(diagnosis_panel);
         }
@@ -3654,8 +3686,12 @@ impl Desktop {
                     widgets::Tone::Ghost,
                 )
                 .inert(self.traffic_replaying)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.act(Action::Traffic("replay".into(), Value::Null), window, cx);
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(
+                        Action::Traffic("composeFrom".into(), json!({"id": selected_id})),
+                        window,
+                        cx,
+                    );
                 })),
             )
             .child(
@@ -3770,6 +3806,9 @@ impl Desktop {
                     .text_color(p.danger)
                     .child(message),
             );
+        }
+        if let Some(info) = self.traffic_debug_detail_info(summary, cx) {
+            head = head.child(info);
         }
         head.into_any_element()
     }

@@ -95,7 +95,8 @@
   },
   "view": {
     "connections": "Verbindungen",
-    "traffic": "Verkehr"
+    "traffic": "Verkehr",
+    "debug": "API-Debug"
   },
   "traffic": {
     "running": "Läuft",
@@ -104,6 +105,55 @@
     "portFallback": "Port {requested} war belegt, daher wurde der Proxy auf {port} gestartet.",
     "start": "Proxy starten",
     "stop": "Proxy beenden",
+    "more": "Mehr",
+    "captureStatus": {
+      "label": "Erfassungsstatus",
+      "running": "Proxy läuft",
+      "stopped": "Proxy beendet",
+      "caTrusted": "CA vertrauenswürdig",
+      "caUntrusted": "CA nicht vertrauenswürdig",
+      "caUnknown": "CA unbekannt",
+      "records": "{count} aufgezeichnet",
+      "paused": "Pausiert",
+      "pending": "{count} ausstehend"
+    },
+    "debug": {
+      "title": "API-Debug",
+      "intro": "Erfassungsumgebung und aktive Werkzeuge sind nach Aufgabe in Abschnitte gegliedert.",
+      "sectionsLabel": "API-Debug-Abschnitte",
+      "section": {
+        "environment": "Erfassungsumgebung",
+        "rules": "Regeln",
+        "breakpoints": "Haltepunkte",
+        "compose": "Anfrage verfassen"
+      },
+      "environment": {
+        "title": "Erfassungsumgebung",
+        "proxy": "Proxy",
+        "port": "Port",
+        "pause": "Pausieren",
+        "resume": "Fortsetzen",
+        "scopeTitle": "TLS-Umgehung und Erfassungsbereich",
+        "scopePlaceholder": "Einstellungen für TLS-Umgehung und Erfassungsbereich werden in einer späteren Aktualisierung hier ergänzt.",
+        "limitsTitle": "Speichergrenze für Verlauf",
+        "limitsPlaceholder": "Einstellungen für Pause und Speichergrenze für Verlauf werden in einer späteren Aktualisierung hier ergänzt.",
+        "guide": "Verbindungsanleitung öffnen"
+      },
+      "rules": {
+        "title": "Regeln",
+        "placeholder": "Die Bearbeitung von rewrite-Regeln und lokalen mock-Regeln wird in einer späteren Aktualisierung hier ergänzt. Verwenden Sie bis dahin die Diagnoseregeln im Verkehr-Tab."
+      },
+      "breakpoints": {
+        "title": "Haltepunkte",
+        "placeholder": "Haltepunktregeln und die Bearbeitung ausstehender Anfragen und Antworten werden in einer späteren Aktualisierung hier ergänzt.",
+        "pending": "{count} Anfragen ausstehend",
+        "banner": "{count} Anfragen sind durch einen Haltepunkt pausiert. Setzen Sie sie im API-Debug-Tab fort oder brechen Sie sie ab."
+      },
+      "compose": {
+        "title": "Anfrage verfassen",
+        "placeholder": "Das Verfassen einer neuen Anfrage und die Bearbeitung einer erfassten Anfrage vor dem erneuten Senden werden in einer späteren Aktualisierung hier ergänzt."
+      }
+    },
     "installCa": "CA-Zertifikat installieren",
     "clear": "Verlauf löschen",
     "allMethods": "Alle",

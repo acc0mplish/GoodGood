@@ -95,7 +95,8 @@
   },
   "view": {
     "connections": "Conexiones",
-    "traffic": "Tráfico"
+    "traffic": "Tráfico",
+    "debug": "Depuración de API"
   },
   "traffic": {
     "running": "En ejecución",
@@ -104,6 +105,55 @@
     "portFallback": "El puerto {requested} estaba en uso, así que el proxy se inició en {port}.",
     "start": "Iniciar proxy",
     "stop": "Detener proxy",
+    "more": "Más",
+    "captureStatus": {
+      "label": "Estado de captura",
+      "running": "Proxy en ejecución",
+      "stopped": "Proxy detenido",
+      "caTrusted": "CA confiable",
+      "caUntrusted": "CA no confiable",
+      "caUnknown": "CA desconocida",
+      "records": "{count} registros",
+      "paused": "En pausa",
+      "pending": "{count} en espera"
+    },
+    "debug": {
+      "title": "Depuración de API",
+      "intro": "El entorno de captura y las herramientas activas se organizan en secciones por función.",
+      "sectionsLabel": "Secciones de depuración de API",
+      "section": {
+        "environment": "Entorno de captura",
+        "rules": "Reglas",
+        "breakpoints": "Puntos de interrupción",
+        "compose": "Redactar"
+      },
+      "environment": {
+        "title": "Entorno de captura",
+        "proxy": "Proxy",
+        "port": "Puerto",
+        "pause": "Pausar",
+        "resume": "Reanudar",
+        "scopeTitle": "Omisión de TLS y alcance de captura",
+        "scopePlaceholder": "La configuración de omisión de TLS y alcance de captura se agregará aquí en una actualización posterior.",
+        "limitsTitle": "Límite de retención del historial",
+        "limitsPlaceholder": "La configuración de pausa y límite de retención del historial se agregará aquí en una actualización posterior.",
+        "guide": "Abrir guía de conexión"
+      },
+      "rules": {
+        "title": "Reglas",
+        "placeholder": "La edición de reglas de rewrite y de mock local se agregará aquí en una actualización posterior. Por ahora, use las reglas de diagnóstico de la pestaña de tráfico."
+      },
+      "breakpoints": {
+        "title": "Puntos de interrupción",
+        "placeholder": "Las reglas de puntos de interrupción y la edición de solicitudes y respuestas en espera se agregarán aquí en una actualización posterior.",
+        "pending": "{count} solicitudes en espera",
+        "banner": "{count} solicitudes están en pausa por un punto de interrupción. Continúe o abórtelas en la pestaña de depuración de API."
+      },
+      "compose": {
+        "title": "Redactar solicitud",
+        "placeholder": "La redacción de una solicitud nueva y la edición de una solicitud capturada antes de reenviarla se agregarán aquí en una actualización posterior."
+      }
+    },
     "installCa": "Instalar certificado CA",
     "clear": "Borrar historial",
     "allMethods": "Todos",

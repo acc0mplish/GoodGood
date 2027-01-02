@@ -490,7 +490,7 @@ impl Desktop {
                     {
                         settings.insert("trafficKnownServices".into(), value);
                     }
-                    if self.page == "network" && self.network_view == "traffic" {
+                    if self.page == "network" && self.network_view != "connections" {
                         self.request(
                             "traffic_snapshot",
                             json!({"revision": self.traffic_revision}),
@@ -527,7 +527,7 @@ impl Desktop {
                             .collect();
                         settings.insert("trafficRules".into(), Value::Array(stored));
                     }
-                    if self.page == "network" && self.network_view == "traffic" {
+                    if self.page == "network" && self.network_view != "connections" {
                         self.request(
                             "traffic_snapshot",
                             json!({"revision": self.traffic_revision}),
@@ -607,7 +607,7 @@ impl Desktop {
                             widgets::ToastKind::Success,
                             tr!("connections.traffic.harImported", count = count),
                         );
-                        if self.page == "network" && self.network_view == "traffic" {
+                        if self.page == "network" && self.network_view != "connections" {
                             self.request(
                                 "traffic_snapshot",
                                 json!({"revision": self.traffic_revision}),
@@ -636,7 +636,7 @@ impl Desktop {
                             widgets::ToastKind::Success,
                             label("connections.traffic.replayDone"),
                         );
-                        if self.page == "network" && self.network_view == "traffic" {
+                        if self.page == "network" && self.network_view != "connections" {
                             self.request(
                                 "traffic_snapshot",
                                 json!({"revision": self.traffic_revision}),
@@ -693,7 +693,12 @@ impl Desktop {
         }
         if matches!(
             pending.command.as_str(),
-            "start_traffic" | "stop_traffic" | "clear_traffic" | "install_traffic_ca"
+            "start_traffic"
+                | "stop_traffic"
+                | "clear_traffic"
+                | "install_traffic_ca"
+                | "pause_traffic"
+                | "resume_traffic"
         ) {
             self.traffic_busy = false;
             match result {
@@ -724,7 +729,7 @@ impl Desktop {
                         }
                     }
                     self.traffic_status = value;
-                    if self.page == "network" && self.network_view == "traffic" {
+                    if self.page == "network" && self.network_view != "connections" {
                         self.request(
                             "traffic_snapshot",
                             json!({"revision": self.traffic_revision}),
@@ -1399,7 +1404,7 @@ impl Desktop {
         Duration::from_millis(match self.page.as_str() {
             "services" | "processes" => 3000,
             "startup" => 10000,
-            "network" if self.network_view == "traffic" => 400,
+            "network" if self.network_view != "connections" => 400,
             // The engine is asked for every container's statistics each
             // round: slower than the lists that cost one read.
             "containers" => 3000,
@@ -1504,7 +1509,7 @@ impl Desktop {
                 }
             }
             "startup" => self.request("list_startup", json!({}), Some("startup"), window, cx),
-            "network" if self.network_view == "traffic" => self.request(
+            "network" if self.network_view != "connections" => self.request(
                 "traffic_snapshot",
                 json!({"revision": self.traffic_revision}),
                 Some("traffic"),
@@ -1535,7 +1540,7 @@ impl Desktop {
         match self.page.as_str() {
             "services" => "services.search",
             "startup" => "startup.search",
-            "network" if self.network_view == "traffic" => "connections.traffic.search",
+            "network" if self.network_view != "connections" => "connections.traffic.search",
             "network" => "connections.search",
             "containers" => "containers.search",
             "audit" => "auditPage.search",
@@ -2074,17 +2079,13 @@ impl Desktop {
                 self.prefs.set("cpuPage", &self.cpu_page);
             }
             Action::NetworkView(view) => {
-                let view = if view == "traffic" {
-                    "traffic"
-                } else {
-                    "connections"
-                };
+                let view = super::pages::debug::normalize_network_view(&view);
                 if self.network_view != view {
                     self.network_view = view.into();
                     self.prefs.set("networkView", &self.network_view);
                     self.traffic_error = None;
                     self.traffic_detail_loading = false;
-                    if self.network_view == "traffic" {
+                    if self.network_view != "connections" {
                         self.request(
                             "traffic_snapshot",
                             json!({"revision": self.traffic_revision}),
@@ -2122,6 +2123,30 @@ impl Desktop {
                 }
             }
             Action::Traffic(key, value) => match key.as_str() {
+                "debugSection" => {
+                    let section =
+                        super::pages::debug::normalize_debug_section(value.as_str().unwrap_or(""));
+                    self.debug_section = section.into();
+                    self.prefs.set("apiDebugSection", &self.debug_section);
+                }
+                "pause" | "resume" => {
+                    if self.traffic_busy {
+                        return;
+                    }
+                    self.traffic_busy = true;
+                    self.traffic_error = None;
+                    self.request(
+                        if key == "pause" {
+                            "pause_traffic"
+                        } else {
+                            "resume_traffic"
+                        },
+                        json!({}),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
                 "guide" => {
                     self.traffic_guide = !self.traffic_guide;
                     self.prefs.set("trafficGuide", self.traffic_guide);

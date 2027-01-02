@@ -465,7 +465,7 @@ fn row_error_key(code: &str) -> Option<&'static str> {
     }
 }
 
-fn error_key(code: &str) -> &'static str {
+pub(in crate::frontend) fn error_key(code: &str) -> &'static str {
     match code {
         "portUnavailable" => "connections.traffic.error.portUnavailable",
         "caUnavailable" => "connections.traffic.error.caUnavailable",
@@ -696,7 +696,7 @@ fn url_highlights(url: &str, p: &Palette) -> Vec<(Range<usize>, HighlightStyle)>
         .collect()
 }
 
-fn address_of(status: &Value) -> String {
+pub(in crate::frontend) fn address_of(status: &Value) -> String {
     let address = text(status, "address");
     if address.is_empty() {
         format!("127.0.0.1:{}", goodgood_app::traffic::DEFAULT_PORT)
@@ -2122,11 +2122,8 @@ impl Desktop {
         } else {
             self.traffic_address(cx)
         };
-        let ca_ready = boolean(&status, "caReady");
         let ca_trusted = boolean(&status, "caTrusted");
         let ca_path = text(&status, "caPath");
-        let count = status["count"].as_u64().unwrap_or(0);
-        let max_rows = status["max_rows"].as_u64().unwrap_or(400);
         let method_filter = self.traffic_method.clone();
         let status_filter = self.traffic_status_class.clone();
         let grouped = self.traffic_grouped;
@@ -2158,160 +2155,9 @@ impl Desktop {
             .collect();
         let all_collapsed = !hosts.is_empty() && hosts.iter().all(|host| collapsed.contains(host));
 
-        // Page strip: whether the proxy runs, where it listens, certificate
-        // trust and the count, with errors over them.
-        let mut strip = div()
-            .flex_shrink_0()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(p.stroke);
-        strip = strip
-            .child(self.state_pill(
-                label(if running {
-                    "connections.traffic.running"
-                } else {
-                    "connections.traffic.stopped"
-                }),
-                if running { "ok" } else { "off" },
-            ))
-            .child(if running {
-                div()
-                    .font_family(theme::mono_font(cx))
-                    .text_size(theme::font(12.))
-                    .text_color(p.ink)
-                    .child(address.clone())
-                    .into_any_element()
-            } else if let Some(input) = self.forms.get("trafficPort").cloned() {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .text_size(theme::font(12.))
-                    .text_color(p.muted)
-                    .child(div().child("127.0.0.1:"))
-                    .child(div().w(px(76.)).child(self.text_field(
-                        &input,
-                        widgets::input(&input),
-                        widgets::Field::Boxed,
-                        label("connections.traffic.port").into(),
-                        true,
-                        window,
-                        cx,
-                    )))
-                    .into_any_element()
-            } else {
-                div()
-                    .font_family(theme::mono_font(cx))
-                    .text_size(theme::font(12.))
-                    .text_color(p.ink)
-                    .child(address.clone())
-                    .into_any_element()
-            })
-            .child(
-                self.btn_small(
-                    "traffic-copy-address",
-                    label("connections.traffic.copyAddress"),
-                    Some("CopyIcon"),
-                    widgets::Tone::Ghost,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let address = this.traffic_address(cx);
-                    this.act(
-                        Action::Copy(address, "connections.copied.address"),
-                        window,
-                        cx,
-                    );
-                })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .text_size(theme::font(12.))
-                    .text_color(if ca_trusted {
-                        p.network
-                    } else if ca_ready {
-                        p.io
-                    } else {
-                        p.danger
-                    })
-                    .child(
-                        theme::icon(
-                            if ca_trusted {
-                                "ShieldIcon"
-                            } else {
-                                "WarningIcon"
-                            },
-                            if ca_trusted {
-                                p.network
-                            } else if ca_ready {
-                                p.io
-                            } else {
-                                p.danger
-                            },
-                        )
-                        .size(px(13.))
-                        .flex_shrink_0(),
-                    )
-                    .child(label(if ca_trusted {
-                        "connections.traffic.caTrusted"
-                    } else if ca_ready {
-                        "connections.traffic.caInstallHint"
-                    } else {
-                        "connections.traffic.caUnavailable"
-                    })),
-            )
-            .child(
-                div()
-                    .ml_auto()
-                    .text_size(theme::font(12.))
-                    .text_color(p.muted)
-                    .child(tr!(
-                        "connections.traffic.count",
-                        count = count,
-                        total = max_rows
-                    )),
-            );
-        if status["dropped"].as_u64().unwrap_or(0) > 0 {
-            strip = strip.child(
-                div()
-                    .text_size(theme::font(12.))
-                    .text_color(p.io)
-                    .child(tr!(
-                        "connections.traffic.diagnosis.coverageLimit",
-                        limit = max_rows,
-                        dropped = status["dropped"].as_u64().unwrap_or(0)
-                    )),
-            );
-        }
-        if running && let Some(requested) = status["fallbackFrom"].as_u64() {
-            strip = strip.child(
-                div()
-                    .w_full()
-                    .text_size(theme::font(12.))
-                    .text_color(p.io)
-                    .child(tr!(
-                        "connections.traffic.portFallback",
-                        requested = requested,
-                        port = status["port"].as_u64().unwrap_or(0)
-                    )),
-            );
-        }
-        if let Some(error) = &self.traffic_error {
-            strip = strip.child(
-                div()
-                    .w_full()
-                    .text_size(theme::font(12.))
-                    .text_color(p.danger)
-                    .child(label(error_key(error))),
-            );
-        }
+        // Shared capture status strip: proxy, address, CA trust, count and
+        // pause or pending state, with errors over them.
+        let strip = self.capture_status_strip(window, cx);
 
         // The request list: flat or a domain tree with waterfall bars, newest
         // first and narrowed by the search box and method filter.
@@ -2925,7 +2771,7 @@ impl Desktop {
 
     /// How a browser or app reaches the capture proxy, shown above the list
     /// until the user hides it from the page bar.
-    fn traffic_guide_panel(
+    pub(in crate::frontend) fn traffic_guide_panel(
         &self,
         address: &str,
         running: bool,

@@ -2,6 +2,7 @@
 mod about;
 mod audit;
 pub(in crate::frontend) mod components;
+pub(in crate::frontend) mod debug;
 mod details;
 mod devices;
 mod history;
@@ -208,6 +209,7 @@ impl Desktop {
             "devices" => self.devices_view(window, cx),
             "logs" => self.logs_view(window, cx),
             "network" if self.network_view == "traffic" => self.traffic_view(window, cx),
+            "network" if self.network_view == "debug" => self.debug_view(window, cx),
             "containers" => {
                 let table = self.table_view(window, cx);
                 let footer = self.containers_footer().map(|(summary, note)| {

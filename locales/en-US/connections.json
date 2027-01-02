@@ -95,7 +95,8 @@
   },
   "view": {
     "connections": "Connections",
-    "traffic": "Traffic"
+    "traffic": "Traffic",
+    "debug": "API debug"
   },
   "traffic": {
     "running": "Running",
@@ -104,6 +105,55 @@
     "portFallback": "Port {requested} was in use, so the proxy started on {port}.",
     "start": "Start proxy",
     "stop": "Stop proxy",
+    "more": "More",
+    "captureStatus": {
+      "label": "Capture status",
+      "running": "Proxy running",
+      "stopped": "Proxy stopped",
+      "caTrusted": "CA trusted",
+      "caUntrusted": "CA not trusted",
+      "caUnknown": "CA unknown",
+      "records": "{count} recorded",
+      "paused": "Paused",
+      "pending": "{count} pending"
+    },
+    "debug": {
+      "title": "API debug",
+      "intro": "Capture environment and active tools are organized into sections by role.",
+      "sectionsLabel": "API debug sections",
+      "section": {
+        "environment": "Capture environment",
+        "rules": "Rules",
+        "breakpoints": "Breakpoints",
+        "compose": "Compose"
+      },
+      "environment": {
+        "title": "Capture environment",
+        "proxy": "Proxy",
+        "port": "Port",
+        "pause": "Pause",
+        "resume": "Resume",
+        "scopeTitle": "TLS bypass and capture scope",
+        "scopePlaceholder": "TLS bypass and capture scope settings will be added here in a later update.",
+        "limitsTitle": "History retention limit",
+        "limitsPlaceholder": "Pause and history retention limit settings will be added here in a later update.",
+        "guide": "Open connect guide"
+      },
+      "rules": {
+        "title": "Rules",
+        "placeholder": "Rewrite rules and local mock rule editing will be added here in a later update. For now, use the diagnosis rules on the traffic tab."
+      },
+      "breakpoints": {
+        "title": "Breakpoints",
+        "placeholder": "Breakpoint rules and pending request and response editing will be added here in a later update.",
+        "pending": "{count} requests pending",
+        "banner": "{count} requests are paused by a breakpoint. Continue or abort them on the API debug tab."
+      },
+      "compose": {
+        "title": "Compose request",
+        "placeholder": "Composing a new request and editing a captured request before resending will be added here in a later update."
+      }
+    },
     "installCa": "Install CA certificate",
     "clear": "Clear history",
     "allMethods": "All",

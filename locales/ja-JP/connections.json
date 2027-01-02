@@ -95,7 +95,8 @@
   },
   "view": {
     "connections": "接続",
-    "traffic": "トラフィック"
+    "traffic": "トラフィック",
+    "debug": "API デバッグ"
   },
   "traffic": {
     "running": "実行中",
@@ -104,6 +105,55 @@
     "portFallback": "ポート {requested} が使用中だったため、{port} でプロキシを開始しました。",
     "start": "プロキシを開始",
     "stop": "プロキシを停止",
+    "more": "その他",
+    "captureStatus": {
+      "label": "キャプチャ状態",
+      "running": "プロキシ実行中",
+      "stopped": "プロキシ停止中",
+      "caTrusted": "CA 信頼済み",
+      "caUntrusted": "CA 未信頼",
+      "caUnknown": "CA 状態不明",
+      "records": "記録 {count} 件",
+      "paused": "一時停止中",
+      "pending": "待機 {count}"
+    },
+    "debug": {
+      "title": "API デバッグ",
+      "intro": "キャプチャ環境と操作ツールを役割ごとのセクションに分けて扱います。",
+      "sectionsLabel": "API デバッグのセクション",
+      "section": {
+        "environment": "キャプチャ環境",
+        "rules": "ルール",
+        "breakpoints": "ブレークポイント",
+        "compose": "リクエスト作成"
+      },
+      "environment": {
+        "title": "キャプチャ環境",
+        "proxy": "プロキシ",
+        "port": "ポート",
+        "pause": "一時停止",
+        "resume": "再開",
+        "scopeTitle": "TLS バイパスとキャプチャ範囲",
+        "scopePlaceholder": "TLS バイパスとキャプチャ範囲の設定は今後の更新でここに追加されます。",
+        "limitsTitle": "記録保持上限",
+        "limitsPlaceholder": "一時停止と記録保持上限の設定は今後の更新でここに追加されます。",
+        "guide": "接続ガイドを開く"
+      },
+      "rules": {
+        "title": "ルール",
+        "placeholder": "rewrite ルールとローカル mock ルールの編集は今後の更新でここに追加されます。当面はトラフィックタブの診断ルールを使用します。"
+      },
+      "breakpoints": {
+        "title": "ブレークポイント",
+        "placeholder": "ブレークポイントのルールと待機中のリクエスト・レスポンスの編集は今後の更新でここに追加されます。",
+        "pending": "待機中のリクエスト {count} 件",
+        "banner": "ブレークポイントで停止したリクエストが {count} 件あります。API デバッグタブで続行または中止します。"
+      },
+      "compose": {
+        "title": "リクエスト作成",
+        "placeholder": "新しいリクエストの作成とキャプチャしたリクエストの編集後の再送信は今後の更新でここに追加されます。"
+      }
+    },
     "installCa": "CA 証明書をインストール",
     "clear": "履歴を消去",
     "allMethods": "すべて",

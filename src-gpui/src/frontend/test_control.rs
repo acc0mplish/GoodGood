@@ -1102,7 +1102,7 @@ impl Desktop {
             };
             println!(
                 "{}",
-                json!({"event":"traffic","label":label,"count":self.traffic_status["count"],"running":self.traffic_status["running"],"error":self.traffic_error,"guide":self.traffic_guide,"tab":self.traffic_tab,"pretty":self.traffic_pretty,"detailWidth":self.traffic_detail_width,"wide":self.traffic_wide(window),"requestPane":pane("traffic-request-pane"),"responsePane":pane("traffic-response-pane"),"method":self.traffic_method,"statusClass":self.traffic_status_class,"grouped":self.traffic_grouped,"collapsed":collapsed,"items":items,"splitter":splitter,"rows":rows})
+                json!({"event":"traffic","label":label,"count":self.traffic_status["count"],"running":self.traffic_status["running"],"error":self.traffic_error,"guide":self.traffic_guide,"tab":self.traffic_tab,"pretty":self.traffic_pretty,"detailWidth":self.traffic_detail_width,"wide":self.traffic_wide(window),"requestPane":pane("traffic-request-pane"),"responsePane":pane("traffic-response-pane"),"method":self.traffic_method,"statusClass":self.traffic_status_class,"grouped":self.traffic_grouped,"collapsed":collapsed,"items":items,"splitter":splitter,"rows":rows,"networkView":self.network_view,"debugSection":self.debug_section})
             );
         }
         if let Some(method) = control["trafficMethod"].as_str() {
@@ -1381,6 +1381,13 @@ impl Desktop {
         }
         if let Some(view) = control["networkView"].as_str() {
             self.act(Action::NetworkView(view.into()), window, cx);
+        }
+        if let Some(section) = control["apiDebugSection"].as_str() {
+            self.act(
+                Action::Traffic("debugSection".into(), json!(section)),
+                window,
+                cx,
+            );
         }
         if let Some(port) = control["trafficPort"].as_u64()
             && let Some(input) = self.forms.get("trafficPort").cloned()

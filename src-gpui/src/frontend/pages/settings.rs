@@ -139,6 +139,7 @@ struct ImportedScreen {
     filters: std::collections::HashMap<&'static str, String>,
     view: String,
     network_view: String,
+    debug_section: String,
     interval: u64,
     interval_update: Option<u64>,
     sections: std::collections::HashSet<String>,
@@ -173,7 +174,14 @@ fn imported_screen(
     ImportedScreen {
         filters: tables::saved_filters(prefs),
         view: prefs.get("view", "apps".into()),
-        network_view: prefs.get::<String>("networkView", "connections".into()),
+        network_view: super::debug::normalize_network_view(
+            &prefs.get::<String>("networkView", "connections".into()),
+        )
+        .into(),
+        debug_section: super::debug::normalize_debug_section(
+            &prefs.get::<String>("apiDebugSection", "environment".into()),
+        )
+        .into(),
         interval,
         interval_update: (interval != current_interval).then_some(interval),
         sections: prefs
@@ -3569,6 +3577,7 @@ impl Desktop {
         self.filters = screen.filters;
         self.view = screen.view;
         self.network_view = screen.network_view;
+        self.debug_section = screen.debug_section;
         self.interval = screen.interval;
         self.sections = screen.sections;
         self.cpu_mode = screen.cpu_mode;
@@ -6550,7 +6559,8 @@ mod tests {
             "values": {
                 "services.filter": "stopped",
                 "view": "tree",
-                "networkView": "traffic",
+                "networkView": "debug",
+                "apiDebugSection": "breakpoints",
                 "interval": 500,
                 "collapsedSections": ["apps"],
                 "cpuMode": "logical",
@@ -6572,7 +6582,8 @@ mod tests {
             Some("stopped")
         );
         assert_eq!(screen.view, "tree");
-        assert_eq!(screen.network_view, "traffic");
+        assert_eq!(screen.network_view, "debug");
+        assert_eq!(screen.debug_section, "breakpoints");
         assert_eq!(screen.interval, 500);
         assert_eq!(screen.interval_update, Some(500));
         assert!(screen.sections.contains("apps"));

@@ -95,7 +95,8 @@
   },
   "view": {
     "connections": "연결",
-    "traffic": "트래픽"
+    "traffic": "트래픽",
+    "debug": "API 디버그"
   },
   "traffic": {
     "running": "실행 중",
@@ -104,6 +105,55 @@
     "portFallback": "포트 {requested}이(가) 사용 중이어서 {port}로 시작했습니다.",
     "start": "프록시 시작",
     "stop": "프록시 중지",
+    "more": "더보기",
+    "captureStatus": {
+      "label": "캡처 상태",
+      "running": "프록시 실행 중",
+      "stopped": "프록시 중지됨",
+      "caTrusted": "CA 신뢰됨",
+      "caUntrusted": "CA 신뢰되지 않음",
+      "caUnknown": "CA 알 수 없음",
+      "records": "기록 {count}건",
+      "paused": "일시정지",
+      "pending": "대기 {count}"
+    },
+    "debug": {
+      "title": "API 디버그",
+      "intro": "캡처 환경과 능동 조작 도구를 역할별 섹션에서 다룹니다.",
+      "sectionsLabel": "API 디버그 섹션",
+      "section": {
+        "environment": "캡처 환경",
+        "rules": "규칙",
+        "breakpoints": "브레이크포인트",
+        "compose": "요청 작성"
+      },
+      "environment": {
+        "title": "캡처 환경",
+        "proxy": "프록시",
+        "port": "포트",
+        "pause": "일시정지",
+        "resume": "다시 시작",
+        "scopeTitle": "TLS 우회와 캡처 범위",
+        "scopePlaceholder": "TLS 우회와 캡처 범위 설정은 이후 업데이트에서 이 자리에 추가됩니다.",
+        "limitsTitle": "기록 보관 상한",
+        "limitsPlaceholder": "일시정지와 기록 보관 상한 설정은 이후 업데이트에서 이 자리에 추가됩니다.",
+        "guide": "연결 안내 열기"
+      },
+      "rules": {
+        "title": "규칙",
+        "placeholder": "rewrite 규칙과 로컬 mock 규칙 편집은 이후 업데이트에서 이 자리에 추가됩니다. 지금은 트래픽 탭의 진단 규칙을 사용합니다."
+      },
+      "breakpoints": {
+        "title": "브레이크포인트",
+        "placeholder": "브레이크포인트 규칙과 대기 중인 요청·응답 편집은 이후 업데이트에서 이 자리에 추가됩니다.",
+        "pending": "대기 중인 요청 {count}건",
+        "banner": "브레이크포인트로 멈춘 요청이 {count}건 있습니다. API 디버그 탭에서 계속하거나 중단합니다."
+      },
+      "compose": {
+        "title": "요청 작성",
+        "placeholder": "새 요청 작성과 캡처 요청을 편집한 뒤 재전송하는 기능은 이후 업데이트에서 이 자리에 추가됩니다."
+      }
+    },
     "installCa": "CA 인증서 설치",
     "clear": "기록 지우기",
     "allMethods": "모두",

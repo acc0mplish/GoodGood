@@ -85,6 +85,7 @@ pub const EXCLUDED_PREFERENCES: &[&str] = &[
     "trafficPort",
     "view",
     "networkView",
+    "apiDebugSection",
     "networkGrouped",
     "sort",
     "tableSort.services",

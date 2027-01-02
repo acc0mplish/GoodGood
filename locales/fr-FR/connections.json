@@ -124,6 +124,20 @@
     "noMatch": "Aucun trafic correspondant",
     "selectHint": "Sélectionnez une requête dans la liste pour afficher ses en-têtes et son corps",
     "loading": "Lecture du trafic…",
+    "scope": {
+      "title": "Portée de capture et exception TLS",
+      "modeAll": "Tous les hôtes",
+      "modeTargeted": "Hôtes sélectionnés uniquement",
+      "hint": "Saisissez des hôtes exacts et des jokers *.example.com séparés par des virgules. Les hôtes exceptés sont tunnelisés sans déchiffrer TLS et seuls l'hôte, l'heure et la fin sont enregistrés. Si les deux listes contiennent un hôte, l'exception l'emporte. L'application des paramètres ne coupe pas le proxy ; les nouvelles connexions et requêtes utilisent les listes enregistrées et les tunnels déjà ouverts gardent leur traitement.",
+      "targetHosts": "Hôtes cibles de capture",
+      "bypassHosts": "Hôtes exceptés de TLS",
+      "overlapWarning": "Les hôtes présents dans les deux listes sont exceptés : {hosts}",
+      "summaryAll": "Portée : tous les hôtes",
+      "summaryTargeted": "Portée : {count} hôtes sélectionnés",
+      "summaryBypass": "{count} exceptés",
+      "apply": "Appliquer",
+      "close": "Fermer"
+    },
     "guide": {
       "open": "Guide de connexion",
       "title": "Connecter un navigateur ou une application au proxy",

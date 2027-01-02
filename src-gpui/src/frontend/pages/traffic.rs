@@ -4,6 +4,7 @@ use super::*;
 use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
+mod scope;
 
 const ROW_HEIGHT: f32 = 30.;
 const HEADER_HEIGHT: f32 = 26.;
@@ -2228,6 +2229,7 @@ impl Desktop {
                     );
                 })),
             )
+            .child(self.traffic_scope_summary(cx))
             .child(
                 div()
                     .flex()
@@ -2880,6 +2882,9 @@ impl Desktop {
         if let Some(diagnosis_panel) = self.traffic_diagnosis_panel(window, cx) {
             panel = panel.child(diagnosis_panel);
         }
+        if let Some(scope_editor) = self.traffic_scope_editor(window, cx) {
+            panel = panel.child(scope_editor);
+        }
         if let Some(guide) = guide {
             panel = panel.child(guide);
         }
@@ -2920,6 +2925,46 @@ impl Desktop {
                         )),
                 )
             })
+            .into_any_element()
+    }
+
+    /// The page strip's capture scope summary, which opens the scope and TLS
+    /// bypass editor. An overlap between the two lists is shown as a caution.
+    fn traffic_scope_summary(&self, cx: &mut Context<Self>) -> AnyElement {
+        let scope = crate::frontend::traffic_scope::saved_scope(self.data.get("settings"));
+        let mode = if scope.mode == goodgood_app::traffic::ScopeMode::Targeted {
+            tr!(
+                "connections.traffic.scope.summaryTargeted",
+                count = scope.target_hosts.len()
+            )
+        } else {
+            label("connections.traffic.scope.summaryAll")
+        };
+        let bypass = tr!(
+            "connections.traffic.scope.summaryBypass",
+            count = scope.bypass_hosts.len()
+        );
+        let overlaps = crate::frontend::traffic_scope::overlap(&scope);
+        let tone = if !overlaps.is_empty() {
+            widgets::Tone::Plain
+        } else if self.traffic_scope_open {
+            widgets::Tone::Accent
+        } else {
+            widgets::Tone::Ghost
+        };
+        let text = if overlaps.is_empty() {
+            format!("{mode} · {bypass}")
+        } else {
+            format!("{mode} · {bypass} ⚠")
+        };
+        self.btn_small("traffic-scope-open", text, None, tone)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(
+                    Action::Traffic("scopeToggle".into(), Value::Null),
+                    window,
+                    cx,
+                );
+            }))
             .into_any_element()
     }
 

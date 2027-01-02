@@ -124,6 +124,20 @@
     "noMatch": "No hay tráfico coincidente",
     "selectHint": "Seleccione una solicitud de la lista para ver sus encabezados y su cuerpo",
     "loading": "Leyendo tráfico…",
+    "scope": {
+      "title": "Alcance de captura y omisión de TLS",
+      "modeAll": "Todos los hosts",
+      "modeTargeted": "Solo los hosts seleccionados",
+      "hint": "Introduzca hosts exactos y comodines *.example.com separados por comas. Los hosts omitidos se tunelan sin descifrar TLS y solo se registran el host, la hora y el final. Si ambos listados contienen un host, gana la omisión. Aplicar la configuración mantiene el proxy en ejecución; las conexiones y solicitudes nuevas usan las listas guardadas y los túneles ya abiertos conservan su tratamiento.",
+      "targetHosts": "Hosts de destino de captura",
+      "bypassHosts": "Hosts omitidos para TLS",
+      "overlapWarning": "Los hosts que están en ambas listas usan la omisión: {hosts}",
+      "summaryAll": "Alcance: todos los hosts",
+      "summaryTargeted": "Alcance: {count} hosts seleccionados",
+      "summaryBypass": "{count} omitidos",
+      "apply": "Aplicar",
+      "close": "Cerrar"
+    },
     "guide": {
       "open": "Guía de conexión",
       "title": "Conecte un navegador o una aplicación al proxy",

@@ -1029,11 +1029,13 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<u64>(&args, "id")?,
         ))
         .expect("serializable command response")),
-        "start_traffic" => {
-            crate::commands::start_traffic(host.state(), argument::<u16>(&args, "port")?)
-                .map(|value| serde_json::to_value(value).expect("serializable command response"))
-                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
-        }
+        "start_traffic" => crate::commands::start_traffic(
+            host.state(),
+            host.state(),
+            argument::<u16>(&args, "port")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "stop_traffic" => Ok(
             serde_json::to_value(crate::commands::stop_traffic(host.state()))
                 .expect("serializable command response"),
@@ -1064,6 +1066,15 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "set_traffic_known_services" => crate::commands::set_traffic_known_services(
             host.state(),
             argument::<Vec<String>>(&args, "hosts")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "set_traffic_capture_scope" => crate::commands::set_traffic_capture_scope(
+            host.state(),
+            host.state(),
+            argument::<String>(&args, "mode")?,
+            argument::<Vec<String>>(&args, "targetHosts")?,
+            argument::<Vec<String>>(&args, "bypassHosts")?,
         )
         .map(|value| serde_json::to_value(value).expect("serializable command response"))
         .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),

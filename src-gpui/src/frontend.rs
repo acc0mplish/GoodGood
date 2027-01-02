@@ -55,6 +55,7 @@ mod test_control;
 mod theme;
 mod thresholds;
 mod tips;
+mod traffic_scope;
 mod tray;
 mod type_search;
 mod users;
@@ -532,6 +533,10 @@ struct Desktop {
     traffic_rules_error: Option<String>,
     /// The baseline limits editor is open.
     traffic_limits_open: bool,
+    /// The capture scope and TLS bypass editor is open.
+    traffic_scope_open: bool,
+    /// The scope mode chosen in the editor (`all` or `targeted`).
+    traffic_scope_mode: String,
     /// Requests are grouped by domain with a waterfall bar when true.
     traffic_grouped: bool,
     /// Domain groups hidden from the tree.
@@ -849,6 +854,8 @@ impl Desktop {
             traffic_rules_errors: Vec::new(),
             traffic_rules_error: None,
             traffic_limits_open: false,
+            traffic_scope_open: false,
+            traffic_scope_mode: "all".into(),
             traffic_grouped: prefs.get("trafficGrouped", true),
             traffic_collapsed: HashSet::new(),
             traffic_scroll: UniformListScrollHandle::new(),

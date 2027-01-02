@@ -126,6 +126,35 @@ impl Desktop {
             });
         }
     }
+    /// Seeds the capture scope editor fields from the saved settings.
+    fn sync_scope_forms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.data.get("settings").cloned().unwrap_or(Value::Null);
+        let scope = super::traffic_scope::saved_scope(Some(&settings));
+        self.traffic_scope_mode = scope.mode.key().to_owned();
+        for (key, value) in [
+            (
+                "trafficTargetHosts",
+                super::traffic_scope::join_hosts(&scope.target_hosts),
+            ),
+            (
+                "trafficBypassHosts",
+                super::traffic_scope::join_hosts(&scope.bypass_hosts),
+            ),
+        ] {
+            if let Some(input) = self.forms.get(key) {
+                input.update(cx, |state, cx| state.set_value(value, window, cx));
+            } else {
+                let text = value.clone();
+                let input = cx.new(|cx| {
+                    let mut state = InputState::new(window, cx);
+                    state.set_value(text, window, cx);
+                    state
+                });
+                self.forms.insert(key.into(), input);
+            }
+        }
+    }
+
     pub(in crate::frontend) fn complete(
         &mut self,
         id: u64,
@@ -499,6 +528,27 @@ impl Desktop {
                             cx,
                         );
                     }
+                }
+                Err(error) => {
+                    self.traffic_error = Some(error.as_str().unwrap_or("failed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "set_traffic_capture_scope" {
+            match result {
+                Ok(value) => {
+                    self.traffic_error = None;
+                    self.traffic_scope_open = false;
+                    if let Some(settings) =
+                        self.data.get_mut("settings").and_then(Value::as_object_mut)
+                    {
+                        settings.insert("trafficScopeMode".into(), value["mode"].clone());
+                        settings.insert("trafficTargetHosts".into(), value["targetHosts"].clone());
+                        settings.insert("trafficBypassHosts".into(), value["bypassHosts"].clone());
+                    }
+                    self.sync_scope_forms(window, cx);
                 }
                 Err(error) => {
                     self.traffic_error = Some(error.as_str().unwrap_or("failed").to_owned());
@@ -2211,6 +2261,52 @@ impl Desktop {
                 }
                 "knownToggle" => {
                     self.traffic_known_open = !self.traffic_known_open;
+                }
+                "scopeToggle" => {
+                    self.traffic_scope_open = !self.traffic_scope_open;
+                    self.traffic_error = None;
+                    if self.traffic_scope_open {
+                        self.sync_scope_forms(window, cx);
+                    }
+                }
+                "scopeMode" => {
+                    self.traffic_scope_mode = if value.as_str() == Some("targeted") {
+                        "targeted".into()
+                    } else {
+                        "all".into()
+                    };
+                }
+                "scopeApply" => {
+                    let target = self
+                        .forms
+                        .get("trafficTargetHosts")
+                        .map(|input| input.read(cx).value().trim().to_owned())
+                        .unwrap_or_default();
+                    let bypass = self
+                        .forms
+                        .get("trafficBypassHosts")
+                        .map(|input| input.read(cx).value().trim().to_owned())
+                        .unwrap_or_default();
+                    let scope = super::traffic_scope::draft_scope(
+                        &self.traffic_scope_mode,
+                        &target,
+                        &bypass,
+                    );
+                    self.traffic_error = None;
+                    self.request(
+                        "set_traffic_capture_scope",
+                        json!({
+                            "mode": scope.mode.key(),
+                            "targetHosts": scope.target_hosts,
+                            "bypassHosts": scope.bypass_hosts,
+                        }),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+                "scopeClose" => {
+                    self.traffic_scope_open = false;
                 }
                 "findingFilter" => {
                     if let Some(query) = value["query"].as_str() {

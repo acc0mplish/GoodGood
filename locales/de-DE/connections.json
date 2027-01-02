@@ -124,6 +124,20 @@
     "noMatch": "Kein passender Verkehr",
     "selectHint": "Wählen Sie eine Anfrage in der Liste aus, um Kopfzeilen und Inhalt anzuzeigen",
     "loading": "Verkehr wird gelesen…",
+    "scope": {
+      "title": "Erfassungsbereich und TLS-Ausnahme",
+      "modeAll": "Alle Hosts",
+      "modeTargeted": "Nur ausgewählte Hosts",
+      "hint": "Geben Sie exakte Hosts und Platzhalter *.example.com durch Kommas getrennt ein. Ausgenommene Hosts werden ohne TLS-Entschlüsselung getunnelt; nur Host, Zeit und Ende werden erfasst. Steht ein Host in beiden Listen, hat die Ausnahme Vorrang. Beim Anwenden läuft der Proxy weiter; neue Verbindungen und Anfragen verwenden die gespeicherten Listen, bereits offene Tunnel behalten ihre Behandlung.",
+      "targetHosts": "Erfassungsziel-Hosts",
+      "bypassHosts": "TLS-Ausnahme-Hosts",
+      "overlapWarning": "Hosts in beiden Listen werden ausgenommen: {hosts}",
+      "summaryAll": "Bereich: alle Hosts",
+      "summaryTargeted": "Bereich: {count} ausgewählte Hosts",
+      "summaryBypass": "{count} ausgenommen",
+      "apply": "Anwenden",
+      "close": "Schließen"
+    },
     "guide": {
       "open": "Verbindungsleitfaden",
       "title": "Browser oder App mit dem Proxy verbinden",

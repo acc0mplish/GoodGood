@@ -35,6 +35,7 @@ use tokio_rustls::{
 };
 
 mod diagnosis;
+pub mod scope;
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
     CompareReport, Coverage, DEFAULT_ERROR_RATE, DEFAULT_LATENCY_MS, DEFAULT_LATENCY_PERCENT,
@@ -43,6 +44,7 @@ pub use diagnosis::{
     Timings, TrafficDiagnosis, TrafficRule, Verdict, baseline_from, compare_baseline, diagnose,
     host_health, mask_headers, mask_query, mask_url, parse_rules, route_health,
 };
+pub use scope::{CaptureScope, HostAction, ScopeMode};
 
 /// The longest body preview kept for a request or response.
 const PREVIEW_LIMIT: usize = 64 * 1024;
@@ -161,6 +163,10 @@ pub struct Summary {
     pub response_size: usize,
     pub frames: usize,
     pub timings: Timings,
+    /// Set when the connection was tunneled without TLS interception:
+    /// `bypass` (bypass host list) or `outOfScope` (outside the target list).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tunneled: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -307,6 +313,7 @@ struct Exchange {
     started: Instant,
     timings: Timings,
     certificate_expires_at: Option<u64>,
+    tunneled: Option<String>,
     request: Payload,
     response: Payload,
     frames: Vec<Frame>,
@@ -335,6 +342,7 @@ impl Exchange {
             response_size: self.response.size,
             frames: self.frames.len(),
             timings: self.timings.clone(),
+            tunneled: self.tunneled.clone(),
         }
     }
     fn detail(&self) -> Detail {
@@ -394,6 +402,7 @@ fn request_metadata(row: &Exchange) -> serde_json::Value {
         "requestSize": row.request.size,
         "responseSize": row.response.size,
         "timings": row.timings,
+        "tunneled": row.tunneled.as_deref(),
     })
 }
 
@@ -436,6 +445,9 @@ struct Inner {
     ca_error: Option<String>,
     client: Option<Arc<ClientConfig>>,
     live: Mutex<Option<Live>>,
+    /// Capture scope and bypass hosts, read for each new connection so that
+    /// a settings change applies without stopping the proxy.
+    scope: Mutex<CaptureScope>,
 }
 
 struct Live {
@@ -516,8 +528,21 @@ impl Traffic {
                 ca_error,
                 client,
                 live: Mutex::new(None),
+                scope: Mutex::new(CaptureScope::default()),
             }),
         }
+    }
+
+    /// Replaces the capture scope. The proxy keeps running; connections
+    /// already in progress keep their current handling and every new
+    /// connection or request reads the updated configuration.
+    pub fn set_scope(&self, scope: CaptureScope) {
+        *self.inner.scope.lock().unwrap() = scope;
+    }
+
+    /// The capture scope currently in effect.
+    pub fn scope(&self) -> CaptureScope {
+        self.inner.scope.lock().unwrap().clone()
     }
 
     /// Starts the proxy on `127.0.0.1:port`.
@@ -954,6 +979,7 @@ impl Traffic {
                     started: Instant::now(),
                     timings: Timings::default(),
                     certificate_expires_at: None,
+                    tunneled: None,
                     request,
                     response: payload,
                     frames: Vec::new(),
@@ -980,6 +1006,7 @@ impl Traffic {
                     started: Instant::now(),
                     timings: Timings::default(),
                     certificate_expires_at: None,
+                    tunneled: None,
                     request,
                     response: Payload::default(),
                     frames: Vec::new(),
@@ -1096,6 +1123,7 @@ impl Inner {
             started: Instant::now(),
             timings: Timings::default(),
             certificate_expires_at: None,
+            tunneled: None,
             request: Payload {
                 headers: head.headers.clone(),
                 ..Payload::default()
@@ -1110,6 +1138,49 @@ impl Inner {
         history.limit = MAX_ROWS;
         history.revision = history.revision.wrapping_add(1);
         let _ = scheme;
+        let _ = peer;
+        id
+    }
+    /// Records a tunneled CONNECT with only its host, time and outcome.
+    fn begin_tunnel(&self, host: &str, port: u16, peer: SocketAddr, reason: &str) -> u64 {
+        let mut history = self.inner_history();
+        history.next_id += 1;
+        let id = history.next_id;
+        let authority = header_host(host, port, 443);
+        let url = format!("https://{authority}/");
+        history.rows.push_back(Exchange {
+            id,
+            time: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
+            method: "CONNECT".into(),
+            url,
+            host: host.to_owned(),
+            path: "/".into(),
+            version: "HTTP/1.1".into(),
+            content_type: String::new(),
+            status: None,
+            reason: String::new(),
+            response_version: String::new(),
+            elapsed_ms: None,
+            error: None,
+            websocket: false,
+            finished: false,
+            started: Instant::now(),
+            timings: Timings::default(),
+            certificate_expires_at: None,
+            tunneled: Some(reason.to_owned()),
+            request: Payload::default(),
+            response: Payload::default(),
+            frames: Vec::new(),
+        });
+        while history.rows.len() > MAX_ROWS {
+            history.rows.pop_front();
+            history.dropped = history.dropped.saturating_add(1);
+        }
+        history.limit = MAX_ROWS;
+        history.revision = history.revision.wrapping_add(1);
         let _ = peer;
         id
     }
@@ -1855,6 +1926,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
         started: Instant::now(),
         timings: har_timings(entry),
         certificate_expires_at: None,
+        tunneled: None,
         request: request_payload,
         response: Payload {
             headers: response_headers,
@@ -2773,6 +2845,44 @@ async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>
                 .await;
             return;
         };
+        let action = scope::classify(&inner.scope.lock().unwrap().clone(), &host);
+        if action != HostAction::Capture {
+            let reason = match action {
+                HostAction::Bypass => "bypass",
+                HostAction::OutOfScope => "outOfScope",
+                HostAction::Capture => unreachable!(),
+            };
+            let id = inner.begin_tunnel(&host, port, peer, reason);
+            let upstream = match connect_plain(&host, port).await {
+                Ok(upstream) => upstream,
+                Err(error) => {
+                    finish(&inner, id, Some(error));
+                    let _ = write
+                        .write_all(
+                            b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+                        )
+                        .await;
+                    return;
+                }
+            };
+            if write
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .await
+                .is_err()
+            {
+                finish(&inner, id, Some("clientWriteFailed"));
+                return;
+            }
+            let buffered = read.into_inner().unsplit(write);
+            let mut stream = buffered.into_inner();
+            let mut upstream = upstream;
+            let error = match tokio::io::copy_bidirectional(&mut stream, &mut upstream).await {
+                Ok(_) => None,
+                Err(_) => Some("upstreamClosed"),
+            };
+            finish(&inner, id, error);
+            return;
+        }
         if inner.server_config(&host).is_none() {
             record_tunnel_failure(&inner, &head, &host, port, peer, "tlsUnavailable");
             let _ = write
@@ -2913,6 +3023,39 @@ async fn accept_tunnel(
     };
     serve_https(BufReader::new(tls), authority, peer, inner).await;
     Ok(())
+}
+
+/// Opens a plain TCP connection to the tunneled target without intercepting
+/// TLS. Used for bypassed and out-of-scope CONNECT requests.
+async fn connect_plain(host: &str, port: u16) -> Result<TcpStream, &'static str> {
+    let addresses =
+        match tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port))).await {
+            Ok(Ok(addresses)) => addresses.collect::<Vec<_>>(),
+            Ok(Err(_)) => return Err("upstreamUnavailable"),
+            Err(_) => return Err("upstreamTimeout"),
+        };
+    if addresses.is_empty() {
+        return Err("upstreamUnavailable");
+    }
+    let deadline = Instant::now() + CONNECT_TIMEOUT;
+    let mut connected = None;
+    for address in addresses {
+        let left = CONNECT_TIMEOUT.saturating_sub(deadline.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(left, TcpStream::connect(address)).await {
+            Ok(Ok(stream)) => {
+                connected = Some(stream);
+                break;
+            }
+            Ok(Err(_)) => {}
+            Err(_) => break,
+        }
+    }
+    let stream = connected.ok_or("upstreamUnavailable")?;
+    let _ = stream.set_nodelay(true);
+    Ok(stream)
 }
 
 struct RequestHead {
@@ -3140,7 +3283,13 @@ where
         if request_scheme == "https" { 443 } else { 80 },
     );
     let url = format!("{request_scheme}://{authority}{path}");
-    let id = inner.begin(&head, &url, &request_scheme, target.peer);
+    let capture = target.fixed.is_some()
+        || scope::classify(&inner.scope.lock().unwrap().clone(), &host) == HostAction::Capture;
+    let id = if capture {
+        inner.begin(&head, &url, &request_scheme, target.peer)
+    } else {
+        0
+    };
     let client_close = has_token(&head.headers, "connection", "close")
         || (head.version == "HTTP/1.0" && !has_token(&head.headers, "connection", "keep-alive"));
     let websocket = has_token(&head.headers, "upgrade", "websocket");
@@ -4619,6 +4768,7 @@ mod tests {
             started: Instant::now(),
             timings: Timings::default(),
             certificate_expires_at: None,
+            tunneled: None,
             request: Payload {
                 headers: vec![
                     ("Content-Type".into(), "application/json".into()),
@@ -5572,5 +5722,121 @@ mod tests {
         );
         let certificate = sequence(&tbs);
         assert_eq!(certificate_not_after(&certificate), Some(expected));
+    }
+
+    fn raw_tunnel_echo(proxy_port: u16) -> (u16, Vec<u8>, Vec<u8>) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 5];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&buf).await.unwrap();
+                let _ = stream.shutdown().await;
+                buf.to_vec()
+            });
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy_port))
+                .await
+                .unwrap();
+            let connect = format!(
+                "CONNECT 127.0.0.1:{origin_port} HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\n\r\n"
+            );
+            client.write_all(connect.as_bytes()).await.unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                client.read_exact(&mut byte).await.unwrap();
+                head.push(byte[0]);
+                if head.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            assert!(head.starts_with(b"HTTP/1.1 200"));
+            client.write_all(b"hello").await.unwrap();
+            let mut echoed = [0u8; 5];
+            client.read_exact(&mut echoed).await.unwrap();
+            assert_eq!(&echoed, b"hello");
+            (origin_port, origin.await.unwrap(), echoed.to_vec())
+        })
+    }
+
+    fn wait_for_tunnel(traffic: &Traffic, tunneled: &str) -> Summary {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let snapshot = traffic.snapshot(0);
+            if let Some(row) = snapshot
+                .rows
+                .as_ref()
+                .and_then(|rows| rows.first())
+                .filter(|row| row.finished)
+            {
+                assert_eq!(row.method, "CONNECT");
+                assert_eq!(row.tunneled.as_deref(), Some(tunneled));
+                return row.clone();
+            }
+            assert!(Instant::now() < deadline, "tunnel was not recorded");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn bypass_hosts_tunnel_without_tls_interception() {
+        let dir = temp_dir("bypass");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        // Changing the scope while running applies to the next connection.
+        traffic.set_scope(CaptureScope {
+            mode: scope::ScopeMode::All,
+            target_hosts: Vec::new(),
+            bypass_hosts: vec!["127.0.0.1".into()],
+        });
+        let (origin_port, origin_seen, echoed) = raw_tunnel_echo(status.port);
+        assert_eq!(origin_seen, b"hello");
+        assert_eq!(echoed, b"hello");
+        let row = wait_for_tunnel(&traffic, "bypass");
+        assert_eq!(row.host, "127.0.0.1");
+        assert!(row.url.contains(&format!("127.0.0.1:{origin_port}")));
+        let detail = traffic.detail(row.id).unwrap();
+        assert!(detail.request.headers.is_empty());
+        assert!(detail.response.headers.is_empty());
+        assert!(detail.request.text.is_empty());
+        assert!(detail.response.text.is_empty());
+        assert!(detail.response.complete);
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn targeted_scope_tunnels_hosts_outside_the_target_list() {
+        let dir = temp_dir("out-of-scope");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        traffic.set_scope(CaptureScope {
+            mode: scope::ScopeMode::Targeted,
+            target_hosts: vec!["api.test".into(), "127.0.0.1".into()],
+            bypass_hosts: vec!["127.0.0.1".into()],
+        });
+        // A host in both lists is bypassed because bypass wins.
+        let (_, origin_seen, _) = raw_tunnel_echo(status.port);
+        assert_eq!(origin_seen, b"hello");
+        let row = wait_for_tunnel(&traffic, "bypass");
+        assert_eq!(row.host, "127.0.0.1");
+        traffic.clear();
+        traffic.set_scope(CaptureScope {
+            mode: scope::ScopeMode::Targeted,
+            target_hosts: vec!["api.test".into()],
+            bypass_hosts: Vec::new(),
+        });
+        let (_, origin_seen, _) = raw_tunnel_echo(status.port);
+        assert_eq!(origin_seen, b"hello");
+        let row = wait_for_tunnel(&traffic, "outOfScope");
+        assert_eq!(row.host, "127.0.0.1");
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

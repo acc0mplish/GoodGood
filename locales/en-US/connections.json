@@ -124,6 +124,20 @@
     "noMatch": "No matching traffic",
     "selectHint": "Select a request in the list to see its headers and body",
     "loading": "Reading traffic…",
+    "scope": {
+      "title": "Capture scope and TLS bypass",
+      "modeAll": "All hosts",
+      "modeTargeted": "Selected hosts only",
+      "hint": "Enter exact hosts and *.example.com wildcards separated by commas. Bypassed hosts are tunneled without decrypting TLS and only the host, time and end are recorded. When both lists contain a host, bypass wins. Applying the settings keeps the proxy running; new connections and requests use the saved lists while tunnels already open keep their handling.",
+      "targetHosts": "Capture target hosts",
+      "bypassHosts": "TLS bypass hosts",
+      "overlapWarning": "Hosts in both lists use bypass: {hosts}",
+      "summaryAll": "Scope: all hosts",
+      "summaryTargeted": "Scope: {count} selected hosts",
+      "summaryBypass": "{count} bypassed",
+      "apply": "Apply",
+      "close": "Close"
+    },
     "guide": {
       "open": "Connect guide",
       "title": "Connect a browser or app to the proxy",

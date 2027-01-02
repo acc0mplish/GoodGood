@@ -3924,6 +3924,24 @@ fn traffic_limits(
     .sanitized()
 }
 
+fn traffic_scope_from_settings(
+    settings: &goodgood_app::settings::Settings,
+) -> goodgood_app::traffic::CaptureScope {
+    goodgood_app::traffic::CaptureScope {
+        mode: settings.traffic_scope_mode,
+        target_hosts: settings.traffic_target_hosts.clone(),
+        bypass_hosts: settings.traffic_bypass_hosts.clone(),
+    }
+}
+
+/// Applies the saved capture scope to the running or stopped proxy. Scope is
+/// read by each new connection and request, so the proxy is not restarted.
+fn sync_traffic_scope(state: &AppState, settings: &goodgood_app::settings::Settings) {
+    state
+        .traffic
+        .set_scope(traffic_scope_from_settings(settings));
+}
+
 #[cfg(windows)]
 fn certificate_store() -> Option<windows::Win32::Security::Cryptography::HCERTSTORE> {
     use windows::Win32::Security::Cryptography::{
@@ -3998,7 +4016,9 @@ pub fn traffic_snapshot(
     settings: State<'_, SettingsStore>,
     revision: u64,
 ) -> goodgood_app::traffic::Snapshot {
-    let options = traffic_options(&settings.get());
+    let saved = settings.get();
+    sync_traffic_scope(&state, &saved);
+    let options = traffic_options(&saved);
     let mut snapshot = state
         .traffic
         .snapshot_with(revision, &options, traffic_now_ms());
@@ -4015,8 +4035,10 @@ pub fn traffic_detail(
 
 pub fn start_traffic(
     state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
     port: u16,
 ) -> Result<goodgood_app::traffic::Status, String> {
+    sync_traffic_scope(&state, &settings.get());
     state
         .traffic
         .start(port)
@@ -4183,6 +4205,33 @@ pub fn set_traffic_known_services(
     settings
         .update(|s| s.traffic_known_services = hosts)
         .map_err(|e| e.to_string())?;
+    Ok(saved)
+}
+
+/// Replaces the capture scope and TLS bypass hosts. The running proxy keeps
+/// listening; new connections and requests use the updated lists at once.
+/// Connections already tunneled keep their current handling.
+pub fn set_traffic_capture_scope(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+    mode: String,
+    target_hosts: Vec<String>,
+    bypass_hosts: Vec<String>,
+) -> Result<goodgood_app::traffic::CaptureScope, String> {
+    let scope = goodgood_app::traffic::CaptureScope {
+        mode: goodgood_app::traffic::ScopeMode::from(mode),
+        target_hosts: goodgood_app::traffic::scope::normalize_hosts(target_hosts),
+        bypass_hosts: goodgood_app::traffic::scope::normalize_hosts(bypass_hosts),
+    };
+    let saved = scope.clone();
+    settings
+        .update(|s| {
+            s.traffic_scope_mode = scope.mode;
+            s.traffic_target_hosts = scope.target_hosts;
+            s.traffic_bypass_hosts = scope.bypass_hosts;
+        })
+        .map_err(|e| e.to_string())?;
+    state.traffic.set_scope(saved.clone());
     Ok(saved)
 }
 

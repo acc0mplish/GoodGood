@@ -4022,6 +4022,7 @@ pub fn start_traffic(
     state
         .traffic
         .configure_breakpoints(&current.traffic_breakpoints);
+    state.traffic.configure_rewrites(&current.traffic_rewrites);
     state
         .traffic
         .start(port)
@@ -4069,6 +4070,30 @@ pub fn set_traffic_breakpoints(
     state.traffic.configure_breakpoints(&stored);
     settings
         .update(|s| s.traffic_breakpoints = stored)
+        .map_err(|e| e.to_string())?;
+    Ok(errors)
+}
+
+/// Validates and stores rewrite rule groups. Invalid rules are reported and
+/// the previous rules stay active. Returns the validation errors, empty on save.
+pub fn set_traffic_rewrites(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+    groups: serde_json::Value,
+) -> Result<Vec<goodgood_app::traffic::RewriteError>, String> {
+    let array = groups.as_array().ok_or("invalidRules")?;
+    let (_, errors) = goodgood_app::traffic::parse_rewrites(array);
+    if !errors.is_empty() {
+        return Ok(errors);
+    }
+    let stored: Vec<serde_json::Value> = array
+        .iter()
+        .take(goodgood_app::traffic::MAX_REWRITE_GROUPS)
+        .cloned()
+        .collect();
+    state.traffic.configure_rewrites(&stored);
+    settings
+        .update(|s| s.traffic_rewrites = stored)
         .map_err(|e| e.to_string())?;
     Ok(errors)
 }

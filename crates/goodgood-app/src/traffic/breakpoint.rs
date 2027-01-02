@@ -236,6 +236,107 @@ pub fn bounded_text(value: Option<&Value>, max: usize) -> Option<String> {
     (text.chars().count() <= max).then(|| text.to_owned())
 }
 
+/// Parses and validates a `match` object shared by breakpoint and rewrite
+/// rules. An absent or null value matches every request.
+pub fn parse_match_rule(value: Option<&Value>) -> Result<MatchRule, &'static str> {
+    let matcher = match value {
+        None | Some(Value::Null) => return Ok(MatchRule::default()),
+        Some(Value::Object(matcher)) => matcher,
+        Some(_) => return Err("invalidMatch"),
+    };
+    let host = matcher
+        .get("host")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if host.chars().count() > 253 || host.contains('\r') || host.contains('\n') {
+        return Err("invalidValue");
+    }
+    let host_match = match matcher.get("hostMatch").and_then(Value::as_str) {
+        None | Some("") | Some("exact") => "exact",
+        Some("wildcard") => "wildcard",
+        Some(_) => return Err("invalidHostMatch"),
+    }
+    .to_owned();
+    if host_match == "wildcard" && !host.is_empty() && !has_wildcard(&host) {
+        return Err("invalidValue");
+    }
+    let method = matcher
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    if !method.is_empty() && !valid_token(&method) {
+        return Err("invalidMethod");
+    }
+    let path = matcher
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if path.chars().count() > 2048 || path.contains('\r') || path.contains('\n') {
+        return Err("invalidValue");
+    }
+    let path_match = match matcher.get("pathMatch").and_then(Value::as_str) {
+        None | Some("") | Some("prefix") => "prefix",
+        Some("exact") => "exact",
+        Some("wildcard") => "wildcard",
+        Some("regex") => "regex",
+        Some(_) => return Err("invalidPathMatch"),
+    }
+    .to_owned();
+    if path_match == "regex" && !path.is_empty() && PathRegex::new(&path).is_err() {
+        return Err("invalidRegex");
+    }
+    let headers = match matcher.get("headers") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) => {
+            if items.len() > MAX_HEADER_CONDITIONS {
+                return Err("tooManyConditions");
+            }
+            let mut headers = Vec::new();
+            for item in items {
+                let Some(item) = item.as_object() else {
+                    return Err("invalidHeaderCondition");
+                };
+                let name = item
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if !valid_token(name) {
+                    return Err("invalidHeaderCondition");
+                }
+                let value = item
+                    .get("value")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if value.chars().count() > 1024 || value.contains('\r') || value.contains('\n') {
+                    return Err("invalidHeaderCondition");
+                }
+                headers.push(HeaderCondition {
+                    name: name.to_ascii_lowercase(),
+                    value: value.to_owned(),
+                });
+            }
+            headers
+        }
+        Some(_) => return Err("invalidHeaderCondition"),
+    };
+    Ok(MatchRule {
+        host,
+        host_match,
+        method,
+        path,
+        path_match,
+        headers,
+    })
+}
+
 fn parse_rule(value: &Value, index: usize) -> Result<BreakpointRule, &'static str> {
     let object = value.as_object().ok_or("notObject")?;
     let name = bounded_text(object.get("name"), MAX_RULES_CHARS)
@@ -258,106 +359,7 @@ fn parse_rule(value: &Value, index: usize) -> Result<BreakpointRule, &'static st
         Some(phase @ ("request" | "response")) => phase.to_owned(),
         Some(_) => return Err("invalidPhase"),
     };
-    let matcher = match object.get("match") {
-        None | Some(Value::Null) => MatchRule::default(),
-        Some(Value::Object(matcher)) => {
-            let host = matcher
-                .get("host")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_owned();
-            if host.chars().count() > 253 || host.contains('\r') || host.contains('\n') {
-                return Err("invalidValue");
-            }
-            let host_match = match matcher.get("hostMatch").and_then(Value::as_str) {
-                None | Some("") | Some("exact") => "exact",
-                Some("wildcard") => "wildcard",
-                Some(_) => return Err("invalidHostMatch"),
-            }
-            .to_owned();
-            if host_match == "wildcard" && !host.is_empty() && !has_wildcard(&host) {
-                return Err("invalidValue");
-            }
-            let method = matcher
-                .get("method")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_ascii_uppercase();
-            if !method.is_empty() && !valid_token(&method) {
-                return Err("invalidMethod");
-            }
-            let path = matcher
-                .get("path")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_owned();
-            if path.chars().count() > 2048 || path.contains('\r') || path.contains('\n') {
-                return Err("invalidValue");
-            }
-            let path_match = match matcher.get("pathMatch").and_then(Value::as_str) {
-                None | Some("") | Some("prefix") => "prefix",
-                Some("exact") => "exact",
-                Some("wildcard") => "wildcard",
-                Some("regex") => "regex",
-                Some(_) => return Err("invalidPathMatch"),
-            }
-            .to_owned();
-            if path_match == "regex" && !path.is_empty() && PathRegex::new(&path).is_err() {
-                return Err("invalidRegex");
-            }
-            let headers = match matcher.get("headers") {
-                None | Some(Value::Null) => Vec::new(),
-                Some(Value::Array(items)) => {
-                    if items.len() > MAX_HEADER_CONDITIONS {
-                        return Err("tooManyConditions");
-                    }
-                    let mut headers = Vec::new();
-                    for item in items {
-                        let Some(item) = item.as_object() else {
-                            return Err("invalidHeaderCondition");
-                        };
-                        let name = item
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .map(str::trim)
-                            .unwrap_or("");
-                        if !valid_token(name) {
-                            return Err("invalidHeaderCondition");
-                        }
-                        let value = item
-                            .get("value")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .trim();
-                        if value.chars().count() > 1024
-                            || value.contains('\r')
-                            || value.contains('\n')
-                        {
-                            return Err("invalidHeaderCondition");
-                        }
-                        headers.push(HeaderCondition {
-                            name: name.to_ascii_lowercase(),
-                            value: value.to_owned(),
-                        });
-                    }
-                    headers
-                }
-                Some(_) => return Err("invalidHeaderCondition"),
-            };
-            MatchRule {
-                host,
-                host_match,
-                method,
-                path,
-                path_match,
-                headers,
-            }
-        }
-        Some(_) => return Err("invalidMatch"),
-    };
+    let matcher = parse_match_rule(object.get("match"))?;
     let abort_status = match object.get("abortStatus") {
         None | Some(Value::Null) => 502,
         Some(value) => value

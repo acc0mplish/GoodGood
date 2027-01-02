@@ -33,6 +33,7 @@ pub const EXCLUDED_SETTINGS: &[&str] = &[
     "trafficKnownServices",
     "trafficRules",
     "trafficBreakpoints",
+    "trafficRewrites",
     "trafficBaselineLatencyMs",
     "trafficBaselineLatencyPercent",
     "trafficBaselineErrorRatePercent",

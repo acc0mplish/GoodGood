@@ -36,11 +36,12 @@ use tokio_rustls::{
 
 mod breakpoint;
 mod diagnosis;
+mod rewrite;
 pub use breakpoint::{
     BREAKPOINT_BODY_LIMIT, BreakpointRule, DEFAULT_BREAKPOINT_TIMEOUT_MS, HeaderCondition,
     MAX_ABORT_BODY_BYTES, MAX_BREAKPOINT_RULES, MAX_BREAKPOINT_TIMEOUT_MS, MAX_PENDING_BREAKPOINTS,
     MIN_BREAKPOINT_TIMEOUT_MS, MatchContext, MatchRule, PathRegex, has_wildcard, parse_breakpoints,
-    valid_token, wildcard_match,
+    parse_match_rule, valid_token, wildcard_match,
 };
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
@@ -49,6 +50,12 @@ pub use diagnosis::{
     HostHealth, MAX_RULES, MIN_LATENCY_SAMPLES, RouteHealth, RouteVerdict, RuleError, Severity,
     Timings, TrafficDiagnosis, TrafficRule, Verdict, baseline_from, compare_baseline, diagnose,
     host_health, mask_headers, mask_query, mask_url, parse_rules, route_health,
+};
+pub use rewrite::{
+    AppliedRule, HeaderOp, MAX_REWRITE_CHANGES, MAX_REWRITE_DELAY_MS, MAX_REWRITE_GROUPS,
+    MAX_REWRITE_RULES, MatchedRewrite, MockResponse, REWRITE_BODY_LIMIT, RewriteActions,
+    RewriteChange, RewriteError, RewriteGroup, RewriteRule, RewriteSet, RewriteTrace,
+    apply_header_ops, parse_rewrites, record_change, record_header_changes, set_header,
 };
 
 /// The longest body preview kept for a request or response.
@@ -237,6 +244,8 @@ pub struct Summary {
     pub timings: Timings,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<BreakpointTrace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewrite: Option<RewriteTrace>,
 }
 
 #[derive(Clone, Serialize)]
@@ -387,6 +396,7 @@ struct Exchange {
     response: Payload,
     frames: Vec<Frame>,
     breakpoint: Option<BreakpointTrace>,
+    rewrite: Option<RewriteTrace>,
 }
 
 impl Exchange {
@@ -413,6 +423,7 @@ impl Exchange {
             frames: self.frames.len(),
             timings: self.timings.clone(),
             breakpoint: self.breakpoint.clone(),
+            rewrite: self.rewrite.clone(),
         }
     }
     fn detail(&self) -> Detail {
@@ -608,6 +619,7 @@ struct Inner {
     client: Option<Arc<ClientConfig>>,
     live: Mutex<Option<Live>>,
     breakpoints: Mutex<BreakpointState>,
+    rewrites: Mutex<RewriteSet>,
 }
 
 struct Live {
@@ -689,6 +701,7 @@ impl Traffic {
                 client,
                 live: Mutex::new(None),
                 breakpoints: Mutex::new(BreakpointState::default()),
+                rewrites: Mutex::new(RewriteSet::default()),
             }),
         }
     }
@@ -1134,6 +1147,7 @@ impl Traffic {
                     response: payload,
                     frames: Vec::new(),
                     breakpoint: None,
+                    rewrite: None,
                 }
             }
             Err(code) => {
@@ -1161,6 +1175,7 @@ impl Traffic {
                     response: Payload::default(),
                     frames: Vec::new(),
                     breakpoint: None,
+                    rewrite: None,
                 }
             }
         };
@@ -1209,6 +1224,16 @@ impl Traffic {
         let (rules, errors) = parse_breakpoints(raw);
         if errors.is_empty() {
             self.inner.breakpoints.lock().unwrap().rules = rules;
+        }
+        errors
+    }
+
+    /// Replaces the rewrite rule groups. Invalid rules are reported and leave
+    /// the previous groups in place. A running proxy uses the new rules at once.
+    pub fn configure_rewrites(&self, raw: &[serde_json::Value]) -> Vec<RewriteError> {
+        let (set, errors) = parse_rewrites(raw);
+        if errors.is_empty() {
+            *self.inner.rewrites.lock().unwrap() = set;
         }
         errors
     }
@@ -1404,6 +1429,10 @@ impl Inner {
             .cloned()
     }
 
+    fn match_rewrites(&self, ctx: &MatchContext<'_>) -> Vec<MatchedRewrite> {
+        self.rewrites.lock().unwrap().matched(ctx)
+    }
+
     fn register_breakpoint(
         &self,
         new: NewPending,
@@ -1527,6 +1556,7 @@ impl Inner {
             response: Payload::default(),
             frames: Vec::new(),
             breakpoint: None,
+            rewrite: None,
         });
         while history.rows.len() > MAX_ROWS {
             history.rows.pop_front();
@@ -2290,6 +2320,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
         },
         frames,
         breakpoint: None,
+        rewrite: None,
     })
 }
 
@@ -3905,6 +3936,108 @@ fn store_request(inner: &Inner, id: u64, headers: &[(String, String)], body: &[u
     });
 }
 
+fn store_rewrite_trace(
+    inner: &Inner,
+    id: u64,
+    applied: &[AppliedRule],
+    changes: &[RewriteChange],
+    delayed_ms: u64,
+) {
+    if applied.is_empty() {
+        return;
+    }
+    let trace = RewriteTrace {
+        applied_rules: applied.to_vec(),
+        changes: changes.to_vec(),
+        delayed_ms,
+    };
+    let _ = inner.row_mut(id, |row| row.rewrite = Some(trace));
+}
+
+struct RewriteResponseState {
+    status: u16,
+    reason: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+    body_replaced: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_rewrite_response(
+    rules: &[MatchedRewrite],
+    applied: &mut [AppliedRule],
+    state: &mut RewriteResponseState,
+    changes: &mut Vec<RewriteChange>,
+    status_before: u16,
+    reason_before: &str,
+    headers_before: &[(String, String)],
+    body_preview_before: &str,
+    allow_body: bool,
+) {
+    for (index, entry) in rules.iter().enumerate() {
+        let actions = &entry.rule.actions;
+        let mut changed = false;
+        if !actions.response_headers.is_empty() {
+            changed |= apply_header_ops(&mut state.headers, &actions.response_headers);
+        }
+        if let Some(content_type) = &actions.content_type {
+            changed |= set_header(&mut state.headers, "Content-Type", content_type);
+        }
+        if let Some(status) = actions.response_status
+            && status != state.status
+        {
+            state.status = status;
+            state.reason = canonical_reason(status).to_owned();
+            changed = true;
+        }
+        if allow_body && let Some(text) = &actions.response_body {
+            let bytes = text.clone().into_bytes();
+            let encoded = state
+                .headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("content-encoding"));
+            if state.body_replaced || encoded || bytes != state.body {
+                state.body = bytes;
+                state.body_replaced = true;
+                changed = true;
+            }
+        }
+        if changed {
+            applied[index].changed = true;
+        }
+    }
+    if state.body_replaced {
+        state
+            .headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("content-encoding"));
+    }
+    record_header_changes(
+        "responseHeaders",
+        headers_before,
+        &state.headers,
+        changes,
+        MAX_REWRITE_CHANGES,
+    );
+    if state.body_replaced {
+        record_change(
+            "body",
+            body_preview_before,
+            &String::from_utf8_lossy(&state.body),
+            changes,
+            MAX_REWRITE_CHANGES,
+        );
+    }
+    if state.status != status_before {
+        record_change(
+            "status",
+            &format!("{status_before} {reason_before}"),
+            &format!("{} {}", state.status, state.reason),
+            changes,
+            MAX_REWRITE_CHANGES,
+        );
+    }
+}
+
 fn abort_response_headers(body: &[u8]) -> Vec<(String, String)> {
     let mut headers = vec![("Content-Length".into(), body.len().to_string())];
     if !body.is_empty() {
@@ -3979,6 +4112,7 @@ async fn serve_debug_request<R, W>(
     authority: &str,
     request_rule: Option<BreakpointRule>,
     response_rule: Option<BreakpointRule>,
+    rewrite_rules: Vec<MatchedRewrite>,
 ) -> bool
 where
     R: AsyncBufRead + AsyncRead + Unpin,
@@ -4013,7 +4147,33 @@ where
         }
     };
     let mut headers = breakpoint_request_headers(&head, authority);
-    let original_headers = headers.clone();
+    let mut applied: Vec<AppliedRule> = rewrite_rules
+        .iter()
+        .map(|entry| AppliedRule {
+            id: entry.rule.id.clone(),
+            name: entry.rule.name.clone(),
+            group_id: entry.group_id.clone(),
+            group_name: entry.group_name.clone(),
+            changed: false,
+            delayed_ms: entry.rule.actions.delay_ms,
+        })
+        .collect();
+    let mut changes: Vec<RewriteChange> = Vec::new();
+    let request_headers_before = headers.clone();
+    for (index, entry) in rewrite_rules.iter().enumerate() {
+        if !entry.rule.actions.request_headers.is_empty()
+            && apply_header_ops(&mut headers, &entry.rule.actions.request_headers)
+        {
+            applied[index].changed = true;
+        }
+    }
+    record_header_changes(
+        "requestHeaders",
+        &request_headers_before,
+        &headers,
+        &mut changes,
+        MAX_REWRITE_CHANGES,
+    );
     let body_view = edit_body_view(&request_encoding, &request_body, &request_content_type);
     let mut body = request_body.clone();
     let mut headers_changed = false;
@@ -4079,12 +4239,13 @@ where
                 body: abort_body,
             } => {
                 let capture = prepare_request_headers(
-                    original_headers,
+                    headers.clone(),
                     authority,
                     request_body.len(),
                     original_chunked || original_length.is_some() || !request_body.is_empty(),
                 );
                 store_request(inner, id, &capture, &request_body);
+                store_rewrite_trace(inner, id, &applied, &changes, 0);
                 let reason = canonical_reason(status).to_owned();
                 let trace = BreakpointTrace {
                     phase: "request".into(),
@@ -4113,7 +4274,6 @@ where
             }
             BreakpointDecision::ProxyStopped => return false,
         }
-        let _ = request_url;
     }
     let send_length = !body.is_empty()
         || original_chunked
@@ -4126,12 +4286,74 @@ where
         prepare_request_headers(headers.clone(), authority, body.len(), send_length);
     let mut write_headers = capture_headers.clone();
     store_request(inner, id, &capture_headers, &body);
+    let total_delay = RewriteSet::total_delay_ms(&rewrite_rules);
+    if total_delay > 0 {
+        tokio::time::sleep(Duration::from_millis(total_delay)).await;
+    }
+    let delayed_ms = total_delay;
+    if let Some((mock_index, mock)) = RewriteSet::mock(&rewrite_rules) {
+        applied[mock_index].changed = true;
+        let status_before = mock.status;
+        let reason_before = canonical_reason(status_before).to_owned();
+        let headers_before = mock.headers.clone();
+        let body_before = mock.body.clone();
+        let mut state = RewriteResponseState {
+            status: status_before,
+            reason: reason_before.clone(),
+            headers: headers_before.clone(),
+            body: mock.body.into_bytes(),
+            body_replaced: false,
+        };
+        apply_rewrite_response(
+            &rewrite_rules,
+            &mut applied,
+            &mut state,
+            &mut changes,
+            status_before,
+            &reason_before,
+            &headers_before,
+            &body_before,
+            true,
+        );
+        record_change(
+            "mock",
+            "upstream",
+            &format!("HTTP {} {}", state.status, state.reason),
+            &mut changes,
+            MAX_REWRITE_CHANGES,
+        );
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+        let final_no_body =
+            method.eq_ignore_ascii_case("HEAD") || matches!(state.status, 204 | 304);
+        let body_len = state.body.len();
+        let prepared = prepare_response_headers(
+            state.headers,
+            body_len,
+            final_no_body,
+            method.eq_ignore_ascii_case("HEAD"),
+            None,
+        );
+        return deliver_debug_response(
+            write,
+            inner,
+            id,
+            "HTTP/1.1".into(),
+            state.status,
+            state.reason,
+            prepared,
+            state.body,
+            final_no_body,
+            None,
+        )
+        .await;
+    }
 
     let Some((mut up, phases)) = ({
         match connect_upstream(host, port, target.tls, inner).await {
             Ok((up, phases)) => Some((up, phases)),
             Err((code, phases)) => {
                 let _ = inner.row_mut(id, |row| row.timings = phases);
+                store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
                 finish(inner, id, Some(code));
                 return write_simple_error(write, 502, "Bad Gateway").await;
             }
@@ -4168,6 +4390,7 @@ where
         let _ = inner.row_mut(id, |row| {
             row.timings.send_ms = Some(send_start.elapsed().as_millis() as u64);
         });
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
         finish(inner, id, Some("upstreamWriteFailed"));
         return write_simple_error(write, 502, "Bad Gateway").await;
     }
@@ -4182,6 +4405,7 @@ where
             let _ = inner.row_mut(id, |row| {
                 row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
             });
+            store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
             finish(inner, id, Some("upstreamClosed"));
             return write_simple_error(write, 502, "Bad Gateway").await;
         }
@@ -4190,6 +4414,7 @@ where
         let _ = inner.row_mut(id, |row| {
             row.timings.wait_ms = Some(wait_start.elapsed().as_millis() as u64);
         });
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
         finish(inner, id, Some("upstreamProtocol"));
         return write_simple_error(write, 502, "Bad Gateway").await;
     };
@@ -4208,6 +4433,7 @@ where
     });
     if status == 101 {
         let _ = write.write_all(&raw).await;
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
         finish(inner, id, None);
         return false;
     }
@@ -4223,10 +4449,11 @@ where
     let until_eof = !no_body && !response_chunked && response_length.is_none();
     let response_type = initial_content_type.to_ascii_lowercase();
     let sse = response_type == "text/event-stream";
-    let can_hold = response_rule.is_some()
-        && !sse
-        && !(response_length.is_some_and(|length| length > BODY_LIMIT as u64));
-    if can_hold {
+    let rewrite_response_edit = RewriteSet::has_response_edit(&rewrite_rules);
+    let needs_buffer = response_rule.is_some() || rewrite_response_edit;
+    let can_buffer =
+        needs_buffer && !sse && !(response_length.is_some_and(|length| length > BODY_LIMIT as u64));
+    if can_buffer {
         let receive_start = Instant::now();
         let wire_body = if no_body {
             Vec::new()
@@ -4239,6 +4466,7 @@ where
                     let _ = inner.row_mut(id, |row| {
                         row.timings.receive_ms = Some(receive_start.elapsed().as_millis() as u64);
                     });
+                    store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
                     finish(inner, id, Some(code));
                     return write_simple_error(write, 502, "Bad Gateway").await;
                 }
@@ -4247,153 +4475,257 @@ where
         let _ = inner.row_mut(id, |row| {
             row.timings.receive_ms = Some(receive_start.elapsed().as_millis() as u64);
         });
-        let rule = response_rule.as_ref().expect("response rule");
         let response_encoding =
             header_value(&response.headers, "content-encoding").unwrap_or_default();
         let response_content_type =
             header_value(&response.headers, "content-type").unwrap_or_default();
-        let view = edit_body_view(&response_encoding, &wire_body, &response_content_type);
-        let edit_headers = breakpoint_response_headers(&response.headers);
-        let original_length_header = header_value(&response.headers, "content-length");
-        let new = NewPending {
-            flow_id: id,
-            phase: "response".into(),
-            method: method.clone(),
-            url: request_url.clone(),
-            status: Some(status),
-            reason: response.reason.clone(),
-            rule_id: rule.id.clone(),
-            rule_name: rule.name.clone(),
-            abort_status: rule.abort_status,
-            abort_body: rule.abort_body.clone(),
-            headers: edit_headers.clone(),
-            body_text: view.text.clone(),
-            body_binary: view.binary,
-            body_size: wire_body.len(),
-            encoding: response_encoding.clone(),
-            body_decoded: view.decoded,
-            body_decode_error: view.decode_error,
-            body_truncated: view.truncated,
-            body_editable: view.editable,
+        let view_before = edit_body_view(&response_encoding, &wire_body, &response_content_type);
+        let headers_before = breakpoint_response_headers(&response.headers);
+        let body_preview_before = if view_before.binary {
+            format!("{} bytes", wire_body.len())
+        } else {
+            view_before.text.clone()
         };
-        let decision = hold_breakpoint(inner, new).await;
-        match decision {
-            BreakpointDecision::Abort {
-                status: abort_status,
-                body: abort_body,
-            } => {
-                let reason = canonical_reason(abort_status).to_owned();
-                let trace = BreakpointTrace {
-                    phase: "response".into(),
-                    rule_id: rule.id.clone(),
-                    rule_name: rule.name.clone(),
-                    outcome: "aborted".into(),
-                    edited: false,
-                    abort_status: Some(abort_status),
-                };
-                return deliver_debug_response(
-                    write,
-                    inner,
-                    id,
-                    "HTTP/1.1".into(),
-                    abort_status,
-                    reason,
-                    abort_response_headers(&abort_body),
-                    abort_body,
-                    false,
-                    Some(trace),
-                )
-                .await;
-            }
-            BreakpointDecision::ProxyStopped => return false,
-            decision => {
-                let (edited_headers, edited_body, new_status, new_reason, timed_out) =
-                    match decision {
-                        BreakpointDecision::Continue {
-                            headers,
-                            body,
-                            status,
-                            reason,
-                        } => (headers, body, status, reason, false),
-                        BreakpointDecision::TimedOut => (None, None, None, None, true),
-                        _ => unreachable!(),
+        let mut state = RewriteResponseState {
+            status,
+            reason: response.reason.clone(),
+            headers: headers_before.clone(),
+            body: wire_body.clone(),
+            body_replaced: false,
+        };
+        apply_rewrite_response(
+            &rewrite_rules,
+            &mut applied,
+            &mut state,
+            &mut changes,
+            status,
+            &response.reason,
+            &headers_before,
+            &body_preview_before,
+            true,
+        );
+        if let Some(rule) = &response_rule {
+            let base_status = state.status;
+            let base_reason = state.reason.clone();
+            let base_encoding =
+                header_value(&state.headers, "content-encoding").unwrap_or_default();
+            let base_content_type =
+                header_value(&state.headers, "content-type").unwrap_or_default();
+            let view = edit_body_view(&base_encoding, &state.body, &base_content_type);
+            let edit_headers = state.headers.clone();
+            let original_length_header = header_value(&state.headers, "content-length");
+            let new = NewPending {
+                flow_id: id,
+                phase: "response".into(),
+                method: method.clone(),
+                url: request_url.clone(),
+                status: Some(base_status),
+                reason: base_reason.clone(),
+                rule_id: rule.id.clone(),
+                rule_name: rule.name.clone(),
+                abort_status: rule.abort_status,
+                abort_body: rule.abort_body.clone(),
+                headers: edit_headers.clone(),
+                body_text: view.text.clone(),
+                body_binary: view.binary,
+                body_size: state.body.len(),
+                encoding: base_encoding,
+                body_decoded: view.decoded,
+                body_decode_error: view.decode_error,
+                body_truncated: view.truncated,
+                body_editable: view.editable,
+            };
+            store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+            let decision = hold_breakpoint(inner, new).await;
+            match decision {
+                BreakpointDecision::Abort {
+                    status: abort_status,
+                    body: abort_body,
+                } => {
+                    let reason = canonical_reason(abort_status).to_owned();
+                    let trace = BreakpointTrace {
+                        phase: "response".into(),
+                        rule_id: rule.id.clone(),
+                        rule_name: rule.name.clone(),
+                        outcome: "aborted".into(),
+                        edited: false,
+                        abort_status: Some(abort_status),
                     };
-                let headers_changed = edited_headers
-                    .as_ref()
-                    .is_some_and(|headers| headers != &edit_headers);
-                let mut final_headers = edited_headers.unwrap_or(edit_headers);
-                let mut final_body = wire_body.clone();
-                let mut body_edited = false;
-                if let Some(text) = edited_body
-                    && text != view.text
-                {
-                    body_edited = true;
-                    final_body = text.into_bytes();
+                    return deliver_debug_response(
+                        write,
+                        inner,
+                        id,
+                        "HTTP/1.1".into(),
+                        abort_status,
+                        reason,
+                        abort_response_headers(&abort_body),
+                        abort_body,
+                        false,
+                        Some(trace),
+                    )
+                    .await;
                 }
-                if body_edited {
-                    final_headers.retain(|(name, _)| {
-                        !name.eq_ignore_ascii_case("content-encoding")
-                            && !name.eq_ignore_ascii_case("transfer-encoding")
-                            && !name.eq_ignore_ascii_case("content-length")
-                    });
+                BreakpointDecision::ProxyStopped => return false,
+                decision => {
+                    let (edited_headers, edited_body, new_status, new_reason, timed_out) =
+                        match decision {
+                            BreakpointDecision::Continue {
+                                headers,
+                                body,
+                                status,
+                                reason,
+                            } => (headers, body, status, reason, false),
+                            BreakpointDecision::TimedOut => (None, None, None, None, true),
+                            _ => unreachable!(),
+                        };
+                    let headers_changed = edited_headers
+                        .as_ref()
+                        .is_some_and(|headers| headers != &edit_headers);
+                    let mut final_headers = edited_headers.unwrap_or(edit_headers);
+                    let mut final_body = state.body.clone();
+                    let mut body_edited = false;
+                    if let Some(text) = edited_body
+                        && text != view.text
+                    {
+                        body_edited = true;
+                        final_body = text.into_bytes();
+                    }
+                    if body_edited || state.body_replaced {
+                        final_headers.retain(|(name, _)| {
+                            !name.eq_ignore_ascii_case("content-encoding")
+                                && !name.eq_ignore_ascii_case("transfer-encoding")
+                                && !name.eq_ignore_ascii_case("content-length")
+                        });
+                    } else {
+                        final_headers.retain(|(name, _)| {
+                            !name.eq_ignore_ascii_case("transfer-encoding")
+                                && !name.eq_ignore_ascii_case("content-length")
+                        });
+                    }
+                    let final_status = new_status.unwrap_or(base_status);
+                    let status_changed = final_status != base_status;
+                    let final_reason = match new_reason {
+                        Some(reason) if !reason.trim().is_empty() => reason.trim().to_owned(),
+                        _ if status_changed => canonical_reason(final_status).to_owned(),
+                        _ => base_reason.clone(),
+                    };
+                    let edited = !timed_out && (headers_changed || body_edited || status_changed);
+                    let outcome = if timed_out {
+                        "timedOut"
+                    } else if edited {
+                        "edited"
+                    } else {
+                        "continued"
+                    };
+                    record_breakpoint(inner, id, "response", rule, outcome, edited, None);
+                    let final_no_body =
+                        method.eq_ignore_ascii_case("HEAD") || matches!(final_status, 204 | 304);
+                    let length_header =
+                        header_value(&final_headers, "content-length").or(original_length_header);
+                    let prepared = prepare_response_headers(
+                        final_headers,
+                        final_body.len(),
+                        final_no_body,
+                        method.eq_ignore_ascii_case("HEAD"),
+                        length_header,
+                    );
+                    return deliver_debug_response(
+                        write,
+                        inner,
+                        id,
+                        response.version.clone(),
+                        final_status,
+                        final_reason,
+                        prepared,
+                        final_body,
+                        final_no_body,
+                        None,
+                    )
+                    .await;
                 }
-                let final_status = new_status.unwrap_or(status);
-                let status_changed = final_status != status;
-                let final_reason = match new_reason {
-                    Some(reason) if !reason.trim().is_empty() => reason.trim().to_owned(),
-                    _ if status_changed => canonical_reason(final_status).to_owned(),
-                    _ => response.reason.clone(),
-                };
-                let edited = !timed_out && (headers_changed || body_edited || status_changed);
-                let outcome = if timed_out {
-                    "timedOut"
-                } else if edited {
-                    "edited"
-                } else {
-                    "continued"
-                };
-                record_breakpoint(inner, id, "response", rule, outcome, edited, None);
-                let final_no_body =
-                    method.eq_ignore_ascii_case("HEAD") || matches!(final_status, 204 | 304);
-                let prepared = prepare_response_headers(
-                    final_headers,
-                    final_body.len(),
-                    final_no_body,
-                    method.eq_ignore_ascii_case("HEAD"),
-                    original_length_header,
-                );
-                let trace = inner
-                    .history
-                    .lock()
-                    .unwrap()
-                    .rows
-                    .iter()
-                    .find(|row| row.id == id)
-                    .and_then(|row| row.breakpoint.clone());
-                return deliver_debug_response(
-                    write,
-                    inner,
-                    id,
-                    response.version.clone(),
-                    final_status,
-                    final_reason,
-                    prepared,
-                    final_body,
-                    final_no_body,
-                    trace,
-                )
-                .await;
             }
         }
+        store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+        let final_no_body =
+            method.eq_ignore_ascii_case("HEAD") || matches!(state.status, 204 | 304);
+        let body_len = state.body.len();
+        let prepared = prepare_response_headers(
+            state.headers,
+            body_len,
+            final_no_body,
+            method.eq_ignore_ascii_case("HEAD"),
+            None,
+        );
+        return deliver_debug_response(
+            write,
+            inner,
+            id,
+            response.version.clone(),
+            state.status,
+            state.reason,
+            prepared,
+            state.body,
+            final_no_body,
+            None,
+        )
+        .await;
     }
 
     let receive_start = Instant::now();
-    let mut downstream_headers = response.headers.clone();
+    let headers_before = breakpoint_response_headers(&response.headers);
+    let mut state = RewriteResponseState {
+        status,
+        reason: response.reason.clone(),
+        headers: headers_before.clone(),
+        body: Vec::new(),
+        body_replaced: false,
+    };
+    if rewrite_response_edit {
+        apply_rewrite_response(
+            &rewrite_rules,
+            &mut applied,
+            &mut state,
+            &mut changes,
+            status,
+            &response.reason,
+            &headers_before,
+            "",
+            false,
+        );
+    }
+    store_rewrite_trace(inner, id, &applied, &changes, delayed_ms);
+    let final_no_body = method.eq_ignore_ascii_case("HEAD") || matches!(state.status, 204 | 304);
+    let mut stream_headers = state.headers.clone();
+    stream_headers.retain(|(name, _)| {
+        !name.eq_ignore_ascii_case("content-length")
+            && !name.eq_ignore_ascii_case("transfer-encoding")
+    });
+    if !final_no_body {
+        if response_chunked {
+            stream_headers.push(("Transfer-Encoding".into(), "chunked".into()));
+        } else if let Some(length) = response_length {
+            stream_headers.push(("Content-Length".into(), length.to_string()));
+        }
+    } else if method.eq_ignore_ascii_case("HEAD")
+        && let Some(length) = header_value(&response.headers, "content-length")
+    {
+        stream_headers.push(("Content-Length".into(), length));
+    }
+    let content_type = header_value(&stream_headers, "content-type")
+        .and_then(|value| value.split(';').next().map(|part| part.trim().to_owned()))
+        .unwrap_or_default();
+    let _ = inner.row_mut(id, |row| {
+        row.status = Some(state.status);
+        row.reason = state.reason.clone();
+        row.content_type = content_type;
+        row.response.headers = stream_headers.clone();
+    });
+    let mut downstream_headers = stream_headers;
     if write_response_head(
         write,
         &response.version,
-        status,
-        &response.reason,
+        state.status,
+        &state.reason,
         &mut downstream_headers,
         false,
     )
@@ -4403,7 +4735,7 @@ where
         finish(inner, id, Some("clientWriteFailed"));
         return false;
     }
-    let body_result = if no_body {
+    let body_result = if final_no_body {
         Ok(())
     } else if response_chunked {
         relay_chunked_from(&mut up.reader, write, inner, id, true).await
@@ -4467,7 +4799,8 @@ where
         };
         let request_rule = inner.match_breakpoint(&context, "request");
         let response_rule = inner.match_breakpoint(&context, "response");
-        if request_rule.is_some() || response_rule.is_some() {
+        let rewrite_rules = inner.match_rewrites(&context);
+        if request_rule.is_some() || response_rule.is_some() || !rewrite_rules.is_empty() {
             return serve_debug_request(
                 read,
                 write,
@@ -4482,6 +4815,7 @@ where
                 &authority,
                 request_rule,
                 response_rule,
+                rewrite_rules,
             )
             .await;
         }
@@ -5980,6 +6314,7 @@ mod tests {
                 truncated: false,
             }],
             breakpoint: None,
+            rewrite: None,
         };
         let value = har_entry(&row, false);
         assert_eq!(value["startedDateTime"], "2000-01-01T00:00:00.123Z");
@@ -7405,6 +7740,316 @@ mod tests {
                 .err(),
             Some("notFound")
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn rewrite_group(
+        name: &str,
+        enabled: bool,
+        path: &str,
+        actions: serde_json::Value,
+    ) -> serde_json::Value {
+        json!({
+            "id": format!("g-{name}"),
+            "name": name,
+            "enabled": enabled,
+            "rules": [{
+                "id": format!("r-{name}"),
+                "name": format!("rule-{name}"),
+                "enabled": true,
+                "match": {"host": "127.0.0.1", "path": path, "pathMatch": "prefix"},
+                "actions": actions
+            }]
+        })
+    }
+
+    #[test]
+    fn rewrite_changes_request_headers_response_status_headers_and_body() {
+        let dir = temp_dir("rw-edit");
+        let traffic = Traffic::new(&dir);
+        let errors = traffic.configure_rewrites(&[rewrite_group(
+            "edit",
+            true,
+            "/rw",
+            json!({
+                "requestHeaders": [{"op": "set", "name": "X-Rewrite", "value": "yes"}],
+                "responseHeaders": [{"op": "add", "name": "X-Out", "value": "rule"}],
+                "responseStatus": 201,
+                "contentType": "application/json",
+                "responseBody": "{\"rewritten\":true}"
+            }),
+        )]);
+        assert!(errors.is_empty(), "{errors:?}");
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (seen, response, detail) = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(origin_reply(
+                listener,
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+            ));
+            let response = proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/rw HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await;
+            let seen = origin.await.unwrap();
+            let rows = traffic.snapshot(0).rows.unwrap();
+            let id = rows.first().unwrap().id;
+            (seen, response, traffic.detail(id).unwrap())
+        });
+        assert!(seen.starts_with("GET /rw HTTP/1.1"));
+        assert!(seen.contains("X-Rewrite: yes\r\n"));
+        assert!(
+            response.starts_with("HTTP/1.1 201 Created\r\n"),
+            "{response}"
+        );
+        assert!(response.contains("Content-Type: application/json\r\n"));
+        assert!(response.contains("X-Out: rule\r\n"));
+        assert!(response.contains("Content-Length: 18\r\n"));
+        assert!(response.ends_with("{\"rewritten\":true}"));
+        assert_eq!(detail.summary.status, Some(201));
+        assert_eq!(detail.response.text, "{\"rewritten\":true}");
+        assert!(detail.request.text.is_empty());
+        let trace = detail.summary.rewrite.as_ref().expect("rewrite trace");
+        assert_eq!(trace.applied_rules.len(), 1);
+        assert_eq!(trace.applied_rules[0].id, "r-edit");
+        assert!(trace.applied_rules[0].changed);
+        assert!(
+            trace
+                .changes
+                .iter()
+                .any(|change| change.field == "requestHeaders"
+                    && change.after.contains("X-Rewrite: yes"))
+        );
+        assert!(trace.changes.iter().any(
+            |change| change.field == "responseHeaders" && change.after.contains("X-Out: rule")
+        ));
+        assert!(trace.changes.iter().any(|change| change.field == "status"
+            && change.before == "200 OK"
+            && change.after == "201 Created"));
+        assert!(
+            trace
+                .changes
+                .iter()
+                .any(|change| change.field == "body" && change.after == "{\"rewritten\":true}")
+        );
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rewrite_mock_skips_upstream_and_applies_its_delay() {
+        let dir = temp_dir("rw-mock");
+        let traffic = Traffic::new(&dir);
+        let errors = traffic.configure_rewrites(&[rewrite_group(
+            "mock",
+            true,
+            "/mock",
+            json!({
+                "mock": {
+                    "status": 202,
+                    "headers": [["Content-Type", "text/plain"]],
+                    "body": "mocked"
+                },
+                "delayMs": 80
+            }),
+        )]);
+        assert!(errors.is_empty(), "{errors:?}");
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (elapsed, response, detail) = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let started = Instant::now();
+            let response = proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/mock HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await;
+            let elapsed = started.elapsed();
+            assert!(
+                tokio::time::timeout(Duration::from_millis(120), listener.accept())
+                    .await
+                    .is_err(),
+                "a mock response must not contact upstream"
+            );
+            let rows = traffic.snapshot(0).rows.unwrap();
+            let id = rows.first().unwrap().id;
+            (elapsed, response, traffic.detail(id).unwrap())
+        });
+        assert!(
+            elapsed >= Duration::from_millis(70),
+            "delay was not applied: {elapsed:?}"
+        );
+        assert!(
+            response.starts_with("HTTP/1.1 202 Accepted\r\n"),
+            "{response}"
+        );
+        assert!(response.contains("Content-Type: text/plain\r\n"));
+        assert!(response.contains("Content-Length: 6\r\n"));
+        assert!(response.ends_with("mocked"));
+        assert_eq!(detail.summary.status, Some(202));
+        assert_eq!(detail.response.text, "mocked");
+        let trace = detail.summary.rewrite.as_ref().expect("rewrite trace");
+        assert_eq!(trace.delayed_ms, 80);
+        assert_eq!(trace.applied_rules[0].delayed_ms, 80);
+        assert!(trace.applied_rules[0].changed);
+        assert!(trace.changes.iter().any(|change| change.field == "mock"));
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rewrite_priority_toggles_and_invalid_rules_keep_the_previous_rules() {
+        let dir = temp_dir("rw-priority");
+        let traffic = Traffic::new(&dir);
+        let first = rewrite_group(
+            "first",
+            true,
+            "/pick",
+            json!({"mock": {"status": 200, "body": "first"}}),
+        );
+        let second = rewrite_group(
+            "second",
+            true,
+            "/pick",
+            json!({"mock": {"status": 201, "body": "second"}}),
+        );
+        assert!(
+            traffic
+                .configure_rewrites(&[first.clone(), second.clone()])
+                .is_empty()
+        );
+        let proxy_port = traffic.start(0).unwrap().port;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let first_response = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/pick HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await
+        });
+        assert!(first_response.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(first_response.ends_with("first"));
+        let invalid = rewrite_group("bad", true, "/pick", json!({"responseStatus": 99}));
+        let errors = traffic.configure_rewrites(&[invalid]);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].reason, "invalidResponseStatus");
+        // The previous groups stay active after an invalid save.
+        let still_first = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/pick HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await
+        });
+        assert!(still_first.ends_with("first"));
+        // Disabling the group makes the request go upstream instead.
+        let disabled = rewrite_group(
+            "first",
+            false,
+            "/pick",
+            json!({"mock": {"status": 200, "body": "first"}}),
+        );
+        assert!(traffic.configure_rewrites(&[disabled]).is_empty());
+        let upstream = runtime.block_on(async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(origin_reply(
+                listener,
+                b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nupstream",
+            ));
+            let response = proxy_request(
+                proxy_port,
+                format!(
+                    "GET http://127.0.0.1:{origin_port}/pick HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await;
+            let seen = origin.await.unwrap();
+            (response, seen)
+        });
+        assert!(upstream.0.ends_with("upstream"));
+        assert!(upstream.1.starts_with("GET /pick"));
+        let rows = traffic.snapshot(0).rows.unwrap();
+        assert!(rows.first().unwrap().rewrite.is_none());
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rewrite_replaces_compressed_response_body_uncompressed() {
+        use std::io::Write as _;
+        let dir = temp_dir("rw-compressed");
+        let traffic = Traffic::new(&dir);
+        let errors = traffic.configure_rewrites(&[rewrite_group(
+            "plain",
+            true,
+            "/gzip",
+            json!({"responseBody": "plain"}),
+        )]);
+        assert!(errors.is_empty());
+        let proxy_port = traffic.start(0).unwrap().port;
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gzip.write_all(b"compressed").unwrap();
+        let compressed = gzip.finish().unwrap();
+        let mut origin_response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            compressed.len()
+        )
+        .into_bytes();
+        origin_response.extend_from_slice(&compressed);
+        let response = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+                let origin_port = listener.local_addr().unwrap().port();
+                let origin = tokio::spawn(async move {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let _ = read_origin_request(&mut stream).await;
+                    stream.write_all(&origin_response).await.unwrap();
+                    let _ = stream.flush().await;
+                });
+                let response = proxy_request(
+                    proxy_port,
+                    format!(
+                        "GET http://127.0.0.1:{origin_port}/gzip HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+                    ),
+                )
+                .await;
+                origin.await.unwrap();
+                response
+            });
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(!response.contains("Content-Encoding"));
+        assert!(response.contains("Content-Length: 5\r\n"));
+        assert!(response.ends_with("plain"));
+        traffic.stop();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

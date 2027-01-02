@@ -27,6 +27,10 @@ pub(in crate::frontend) struct TrafficDebugUi {
     pub(in crate::frontend) resolving: bool,
     pub(in crate::frontend) pending_headers: Vec<(String, String)>,
     pub(in crate::frontend) status_error: Option<String>,
+    /// Draft rewrite groups shown in the editor.
+    pub(in crate::frontend) rewrite_draft: Vec<Value>,
+    pub(in crate::frontend) rewrite_errors: Vec<Value>,
+    pub(in crate::frontend) rewrite_error: Option<String>,
 }
 
 fn value_text(value: &Value, key: &str) -> String {
@@ -118,10 +122,36 @@ fn default_breakpoint_rule(id: String) -> Value {
     })
 }
 
+fn debug_badge_el(text: String, color: Hsla) -> AnyElement {
+    div()
+        .flex_shrink_0()
+        .px(px(4.))
+        .h(px(16.))
+        .rounded(px(3.))
+        .border_1()
+        .border_color(color.opacity(0.55))
+        .text_size(theme::font(9.))
+        .text_color(color)
+        .flex()
+        .items_center()
+        .child(text)
+        .into_any_element()
+}
+
+fn clip_ui(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
 /// Small list/detail marker for flows that passed a breakpoint or rewrite.
 pub(in crate::frontend) fn traffic_debug_badge(row: &Value, p: &Palette) -> Option<AnyElement> {
-    let breakpoint = row.get("breakpoint").filter(|value| value.is_object());
-    if let Some(trace) = breakpoint {
+    let mut badges = div().flex().items_center().gap(px(3.));
+    let mut any = false;
+    if let Some(trace) = row.get("breakpoint").filter(|value| value.is_object()) {
         let outcome = value_text(trace, "outcome");
         let color = match outcome.as_str() {
             "aborted" => p.danger,
@@ -129,27 +159,48 @@ pub(in crate::frontend) fn traffic_debug_badge(row: &Value, p: &Palette) -> Opti
             "timedOut" | "proxyStopped" => p.io,
             _ => p.muted,
         };
-        return Some(
-            div()
-                .flex_shrink_0()
-                .px(px(4.))
-                .h(px(16.))
-                .rounded(px(3.))
-                .border_1()
-                .border_color(color.opacity(0.55))
-                .text_size(theme::font(9.))
-                .text_color(color)
-                .flex()
-                .items_center()
-                .child("BP")
-                .into_any_element(),
-        );
+        badges = badges.child(debug_badge_el("BP".into(), color));
+        any = true;
     }
-    None
+    if let Some(trace) = row.get("rewrite").filter(|value| value.is_object()) {
+        let applied = trace["appliedRules"]
+            .as_array()
+            .is_some_and(|rules| !rules.is_empty());
+        if applied {
+            let modified = trace["changes"]
+                .as_array()
+                .is_some_and(|changes| !changes.is_empty());
+            let delay = trace["delayedMs"].as_u64().unwrap_or(0);
+            let color = if modified {
+                p.accent
+            } else if delay > 0 {
+                p.io
+            } else {
+                p.muted
+            };
+            let mut text = if modified {
+                label("connections.traffic.rewrite.modifiedBadge")
+            } else {
+                label("connections.traffic.rewrite.badge")
+            };
+            if delay > 0 {
+                text.push_str(&format!(" +{delay}ms"));
+            }
+            badges = badges.child(debug_badge_el(text, color));
+            any = true;
+        }
+    }
+    any.then(|| badges.into_any_element())
 }
 
 impl Desktop {
-    fn set_form(&mut self, key: &str, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_form(
+        &mut self,
+        key: &str,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(existing) = self.forms.get(key).cloned() {
             existing.update(cx, |state, cx| {
                 if state.value() != value {
@@ -166,14 +217,14 @@ impl Desktop {
         }
     }
 
-    fn form_text(&self, key: &str, cx: &App) -> String {
+    pub(super) fn form_text(&self, key: &str, cx: &App) -> String {
         self.forms
             .get(key)
             .map(|input| input.read(cx).value().to_string())
             .unwrap_or_default()
     }
 
-    fn clear_form_prefix(&mut self, prefix: &str) {
+    pub(super) fn clear_form_prefix(&mut self, prefix: &str) {
         self.forms.retain(|key, _| !key.starts_with(prefix));
     }
 
@@ -444,7 +495,7 @@ impl Desktop {
             cx.notify();
             return true;
         }
-        false
+        self.traffic_rewrite_complete(command, args, result, window, cx)
     }
 
     /// Handles actions for the API debugging sections. Returns true when the
@@ -653,7 +704,7 @@ impl Desktop {
                     cx,
                 );
             }
-            _ => return false,
+            _ => return self.traffic_rewrite_act(key, value, window, cx),
         }
         cx.notify();
         true
@@ -678,7 +729,7 @@ impl Desktop {
         }
     }
 
-    fn form_input(
+    pub(super) fn form_input(
         &self,
         key: &str,
         placeholder: &'static str,
@@ -700,7 +751,7 @@ impl Desktop {
         }
     }
 
-    fn debug_field(
+    pub(super) fn debug_field(
         &self,
         label_key: &'static str,
         key: &str,
@@ -725,7 +776,7 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn debug_chip(
+    pub(super) fn debug_chip(
         &self,
         id: String,
         text: String,
@@ -763,6 +814,7 @@ impl Desktop {
         let p = self.palette;
         let pending = self.traffic_debug.pending.len();
         let active = self.traffic_debug.view == "breakpoints";
+        let rewrite_active = self.traffic_debug.view == "rewrites";
         let mut row = div()
             .flex_shrink_0()
             .flex()
@@ -778,6 +830,14 @@ impl Desktop {
                 label("connections.traffic.breakpoint.open"),
                 active,
                 ("debugBreakpoints", Value::Null),
+                None,
+                cx,
+            ))
+            .child(self.debug_chip(
+                "traffic-debug-rewrites".into(),
+                label("connections.traffic.rewrite.open"),
+                rewrite_active,
+                ("debugRewrites", Value::Null),
                 None,
                 cx,
             ));
@@ -798,7 +858,7 @@ impl Desktop {
                     )),
             );
         }
-        if self.traffic_debug.view == "breakpoints" {
+        if active || rewrite_active {
             row = row.child(self.debug_chip(
                 "traffic-debug-close".into(),
                 label("connections.traffic.breakpoint.close"),
@@ -820,7 +880,8 @@ impl Desktop {
     ) -> Option<AnyElement> {
         let p = self.palette;
         let breakpoints_open = self.traffic_debug.view == "breakpoints";
-        if !breakpoints_open && self.traffic_debug.pending.is_empty() {
+        let rewrites_open = self.traffic_debug.view == "rewrites";
+        if !breakpoints_open && !rewrites_open && self.traffic_debug.pending.is_empty() {
             return None;
         }
         let mut panel = div()
@@ -839,6 +900,9 @@ impl Desktop {
             .text_size(theme::font(12.));
         if breakpoints_open {
             panel = panel.child(self.breakpoint_rules_panel(window, cx));
+        }
+        if rewrites_open {
+            panel = panel.child(self.traffic_rewrite_panel(window, cx));
         }
         if !self.traffic_debug.pending.is_empty() || breakpoints_open {
             panel = panel.child(self.breakpoint_pending_panel(window, cx));
@@ -1560,6 +1624,62 @@ impl Desktop {
             }
             lines = lines.child(line);
             any = true;
+        }
+        if let Some(trace) = summary.get("rewrite").filter(|value| value.is_object()) {
+            let applied = trace["appliedRules"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if !applied.is_empty() {
+                let rules_text = applied
+                    .iter()
+                    .map(|rule| {
+                        format!("{} ({})", value_text(rule, "name"), value_text(rule, "id"))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let modified = trace["changes"]
+                    .as_array()
+                    .is_some_and(|changes| !changes.is_empty());
+                let mut line = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(5.))
+                    .text_color(if modified { p.accent } else { p.muted })
+                    .child(tr!(
+                        "connections.traffic.rewrite.appliedRules",
+                        rules = rules_text
+                    ));
+                if let Some(ms) = trace["delayedMs"].as_u64().filter(|ms| *ms > 0) {
+                    line = line.child(tr!("connections.traffic.rewrite.delayLine", ms = ms));
+                }
+                lines = lines.child(line);
+                for change in trace["changes"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[])
+                    .iter()
+                    .take(8)
+                {
+                    let field = value_text(change, "field");
+                    let field_label = label(&format!("connections.traffic.rewrite.change.{field}"));
+                    let before = clip_ui(&value_text(change, "before"), 240);
+                    let after = clip_ui(&value_text(change, "after"), 240);
+                    lines = lines.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_start()
+                            .gap(px(4.))
+                            .child(div().text_color(p.faint).child(field_label))
+                            .child(div().text_color(p.danger).child(before))
+                            .child(div().text_color(p.muted).child("→"))
+                            .child(div().text_color(p.network).child(after)),
+                    );
+                }
+                any = true;
+            }
         }
         any.then(|| lines.into_any_element())
     }

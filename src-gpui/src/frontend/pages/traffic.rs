@@ -6,6 +6,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
 
 mod debug;
+mod rewrite;
 pub(in crate::frontend) use debug::TrafficDebugUi;
 
 const ROW_HEIGHT: f32 = 30.;

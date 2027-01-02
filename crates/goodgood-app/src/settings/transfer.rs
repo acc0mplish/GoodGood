@@ -166,7 +166,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 39] = [
+const ALLOWED_SETTINGS: [&str; 40] = [
     "language",
     "theme",
     "profiles",
@@ -203,6 +203,7 @@ const ALLOWED_SETTINGS: [&str; 39] = [
     "trafficKnownServices",
     "trafficRules",
     "trafficBreakpoints",
+    "trafficRewrites",
     "trafficBaselineLatencyMs",
     "trafficBaselineLatencyPercent",
     "trafficBaselineErrorRatePercent",
@@ -1322,6 +1323,44 @@ mod tests {
     fn exported_at_is_iso_utc() {
         assert_eq!(format_exported_at(0), "1970-01-01T00:00:00Z");
         assert_eq!(format_exported_at(1_796_875_200), "2026-12-10T04:00:00Z");
+    }
+
+    #[test]
+    fn traffic_rules_breakpoints_and_rewrites_round_trip_separately() {
+        let mut settings = Settings::default();
+        settings.traffic_rules = vec![json!({"name": "diagnosis"})];
+        settings.traffic_breakpoints = vec![json!({"name": "breakpoint"})];
+        settings.traffic_rewrites = vec![json!({"name": "rewrite", "rules": []})];
+        let bytes = export(
+            &settings,
+            &BTreeMap::new(),
+            "2099.1.0",
+            "2026-12-10T04:00:00Z",
+        )
+        .unwrap();
+        let raw: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            raw["settings"]["trafficRules"].as_array().unwrap(),
+            &settings.traffic_rules
+        );
+        assert_eq!(
+            raw["settings"]["trafficBreakpoints"].as_array().unwrap(),
+            &settings.traffic_breakpoints
+        );
+        assert_eq!(
+            raw["settings"]["trafficRewrites"].as_array().unwrap(),
+            &settings.traffic_rewrites
+        );
+        let imported = parse(&bytes).unwrap();
+        assert_eq!(imported.settings.traffic_rules, settings.traffic_rules);
+        assert_eq!(
+            imported.settings.traffic_breakpoints,
+            settings.traffic_breakpoints
+        );
+        assert_eq!(
+            imported.settings.traffic_rewrites,
+            settings.traffic_rewrites
+        );
     }
 
     #[test]

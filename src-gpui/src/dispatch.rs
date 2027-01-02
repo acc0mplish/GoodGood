@@ -1029,11 +1029,13 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             argument::<u64>(&args, "id")?,
         ))
         .expect("serializable command response")),
-        "start_traffic" => {
-            crate::commands::start_traffic(host.state(), argument::<u16>(&args, "port")?)
-                .map(|value| serde_json::to_value(value).expect("serializable command response"))
-                .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null))
-        }
+        "start_traffic" => crate::commands::start_traffic(
+            host.state(),
+            host.state(),
+            argument::<u16>(&args, "port")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "stop_traffic" => Ok(
             serde_json::to_value(crate::commands::stop_traffic(host.state()))
                 .expect("serializable command response"),
@@ -1042,6 +1044,19 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
             serde_json::to_value(crate::commands::clear_traffic(host.state()))
                 .expect("serializable command response"),
         ),
+        "set_traffic_paused" => Ok(serde_json::to_value(crate::commands::set_traffic_paused(
+            host.state(),
+            argument::<bool>(&args, "paused")?,
+        ))
+        .expect("serializable command response")),
+        "set_traffic_capture" => crate::commands::set_traffic_capture(
+            host.state(),
+            host.state(),
+            argument::<u64>(&args, "limit")?,
+            argument::<bool>(&args, "clearOnStart")?,
+        )
+        .map(|value| serde_json::to_value(value).expect("serializable command response"))
+        .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "export_traffic_har" => crate::commands::export_traffic_har(host.state())
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),

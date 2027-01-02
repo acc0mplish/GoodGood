@@ -1063,6 +1063,10 @@ pub struct Settings {
     pub traffic_baseline_latency_percent: u64,
     /// Accepted error-rate increase in percent for baseline comparison.
     pub traffic_baseline_error_rate_percent: u64,
+    /// Number of captured exchanges kept in memory (100–10,000).
+    pub traffic_capture_limit: u64,
+    /// Clear previous records when the proxy starts.
+    pub traffic_clear_on_start: bool,
     /// Named configuration profiles and the built-in presets.
     #[serde(deserialize_with = "profiles::lenient_profiles")]
     pub profiles: Vec<profiles::Profile>,
@@ -1113,6 +1117,8 @@ impl Default for Settings {
             traffic_baseline_latency_percent: crate::traffic::DEFAULT_LATENCY_PERCENT as u64,
             traffic_baseline_error_rate_percent: (crate::traffic::DEFAULT_ERROR_RATE * 100.).round()
                 as u64,
+            traffic_capture_limit: crate::traffic::CAPTURE_DEFAULT as u64,
+            traffic_clear_on_start: false,
             profiles: profiles::builtin_presets(),
             active_profile: profiles::DEFAULT_ACTIVE.into(),
         }
@@ -1211,6 +1217,10 @@ impl Settings {
         self.traffic_baseline_latency_percent = self.traffic_baseline_latency_percent.min(10_000);
         self.traffic_baseline_error_rate_percent =
             self.traffic_baseline_error_rate_percent.min(100);
+        self.traffic_capture_limit = self.traffic_capture_limit.clamp(
+            crate::traffic::CAPTURE_MIN as u64,
+            crate::traffic::CAPTURE_MAX as u64,
+        );
         profiles::migrate_profiles(self);
     }
 
@@ -1887,6 +1897,28 @@ mod tests {
                 .threshold,
             75.
         );
+    }
+
+    #[test]
+    fn traffic_capture_settings_default_clamp_and_round_trip() {
+        let defaults = Settings::default();
+        assert_eq!(
+            defaults.traffic_capture_limit,
+            crate::traffic::CAPTURE_DEFAULT as u64
+        );
+        assert!(!defaults.traffic_clear_on_start);
+        let mut low: Settings =
+            serde_json::from_str(r#"{"trafficCaptureLimit": 5, "trafficClearOnStart": true}"#)
+                .unwrap();
+        low.migrate();
+        assert_eq!(low.traffic_capture_limit, 100);
+        assert!(low.traffic_clear_on_start);
+        let mut high: Settings = serde_json::from_str(r#"{"trafficCaptureLimit": 99999}"#).unwrap();
+        high.migrate();
+        assert_eq!(high.traffic_capture_limit, 10_000);
+        let read: Settings = serde_json::from_str(&serde_json::to_string(&low).unwrap()).unwrap();
+        assert_eq!(read.traffic_capture_limit, 100);
+        assert!(read.traffic_clear_on_start);
     }
 
     #[test]

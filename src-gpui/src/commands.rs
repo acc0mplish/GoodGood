@@ -4015,8 +4015,14 @@ pub fn traffic_detail(
 
 pub fn start_traffic(
     state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
     port: u16,
 ) -> Result<goodgood_app::traffic::Status, String> {
+    let saved = settings.get();
+    state.traffic.configure_capture(
+        saved.traffic_capture_limit as usize,
+        saved.traffic_clear_on_start,
+    );
     state
         .traffic
         .start(port)
@@ -4032,6 +4038,39 @@ pub fn stop_traffic(state: State<'_, AppState>) -> goodgood_app::traffic::Status
 pub fn clear_traffic(state: State<'_, AppState>) -> goodgood_app::traffic::Status {
     let status = state.traffic.clear();
     traffic_status(&state, status)
+}
+
+/// Pauses or resumes recording new exchanges; the proxy keeps relaying.
+pub fn set_traffic_paused(
+    state: State<'_, AppState>,
+    paused: bool,
+) -> goodgood_app::traffic::Status {
+    let status = state.traffic.set_paused(paused);
+    traffic_status(&state, status)
+}
+
+/// Saves the history limit and clear-on-start option and applies them.
+pub fn set_traffic_capture(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+    limit: u64,
+    clear_on_start: bool,
+) -> Result<goodgood_app::traffic::Status, String> {
+    let low = goodgood_app::traffic::CAPTURE_MIN as u64;
+    let high = goodgood_app::traffic::CAPTURE_MAX as u64;
+    if !(low..=high).contains(&limit) {
+        return Err("invalidCaptureLimit".into());
+    }
+    settings
+        .update(|s| {
+            s.traffic_capture_limit = limit;
+            s.traffic_clear_on_start = clear_on_start;
+        })
+        .map_err(|error| error.to_string())?;
+    let status = state
+        .traffic
+        .configure_capture(limit as usize, clear_on_start);
+    Ok(traffic_status(&state, status))
 }
 
 /// Writes the captured traffic as a HAR 1.2 document chosen with the native

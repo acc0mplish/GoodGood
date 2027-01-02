@@ -166,7 +166,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 38] = [
+const ALLOWED_SETTINGS: [&str; 40] = [
     "language",
     "theme",
     "profiles",
@@ -205,6 +205,8 @@ const ALLOWED_SETTINGS: [&str; 38] = [
     "trafficBaselineLatencyMs",
     "trafficBaselineLatencyPercent",
     "trafficBaselineErrorRatePercent",
+    "trafficCaptureLimit",
+    "trafficClearOnStart",
 ];
 /// Settings fields kept on the local machine and left out of the file. The
 /// update download source and proxy keys are from older exports and ignored.
@@ -2447,5 +2449,33 @@ mod tests {
         assert_eq!(raw["preferences"]["devices.dropout"], true);
         let imported = parse(&bytes).unwrap();
         assert_eq!(imported.preferences, preferences);
+    }
+
+    #[test]
+    fn traffic_capture_settings_round_trip_through_exports() {
+        let mut settings = Settings::default();
+        settings.traffic_capture_limit = 1200;
+        settings.traffic_clear_on_start = true;
+        let bytes = export(
+            &settings,
+            &Preferences::new(),
+            "2026.12.1",
+            "2026-12-10T04:00:00Z",
+        )
+        .unwrap();
+        let raw: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(raw["settings"]["trafficCaptureLimit"], 1200);
+        assert_eq!(raw["settings"]["trafficClearOnStart"], true);
+        let imported = parse(&bytes).unwrap();
+        assert_eq!(imported.settings.traffic_capture_limit, 1200);
+        assert!(imported.settings.traffic_clear_on_start);
+
+        let clamped: Value = serde_json::from_str(
+            r#"{"format":"goodgood-settings","formatVersion":1,"settings":{"trafficCaptureLimit":5,"trafficClearOnStart":true},"preferences":{}}"#,
+        )
+        .unwrap();
+        let imported = parse(&serde_json::to_vec(&clamped).unwrap()).unwrap();
+        assert_eq!(imported.settings.traffic_capture_limit, 100);
+        assert!(imported.settings.traffic_clear_on_start);
     }
 }

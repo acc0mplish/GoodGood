@@ -4,6 +4,7 @@ use super::*;
 use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
+pub(in crate::frontend) mod capture;
 pub(in crate::frontend) mod sse;
 pub(in crate::frontend) mod ws;
 
@@ -552,6 +553,7 @@ fn error_key(code: &str) -> &'static str {
         "noTraffic" => "connections.traffic.error.noTraffic",
         "invalidRules" => "connections.traffic.error.invalidRules",
         "invalidLimit" => "connections.traffic.error.invalidLimit",
+        "invalidCaptureLimit" => "connections.traffic.error.invalidCaptureLimit",
         "replay" | "replayFailed" => "connections.traffic.error.failed",
         "replayUnsupported" => "connections.traffic.error.replayUnsupported",
         "replayBodyTooLarge" => "connections.traffic.error.replayBodyTooLarge",
@@ -2370,13 +2372,67 @@ impl Desktop {
                         total = max_rows
                     )),
             );
+        if boolean(&status, "paused") {
+            strip = strip.child(self.state_pill(label("connections.traffic.paused"), "warn"));
+            let last = status["lastRecordedAt"].as_u64();
+            strip = strip.child(div().text_size(theme::font(12.)).text_color(p.io).child(
+                match last {
+                    Some(time) => {
+                        tr!("connections.traffic.lastRecorded", time = clock(time))
+                    }
+                    None => label("connections.traffic.noRecorded"),
+                },
+            ));
+        }
+        if running {
+            let paused = boolean(&status, "paused");
+            strip = strip.child(
+                self.btn_small(
+                    "traffic-pause",
+                    label(if paused {
+                        "connections.traffic.resume"
+                    } else {
+                        "connections.traffic.pause"
+                    }),
+                    Some(if paused { "PlayIcon" } else { "PauseIcon" }),
+                    if paused {
+                        widgets::Tone::Accent
+                    } else {
+                        widgets::Tone::Ghost
+                    },
+                )
+                .inert(self.traffic_busy)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Traffic("pause".into(), Value::Null), window, cx);
+                })),
+            );
+        }
+        strip = strip.child(
+            self.btn_small(
+                "traffic-capture-settings",
+                label("connections.traffic.capture.title"),
+                Some("SettingsIcon"),
+                if self.traffic_capture_open {
+                    widgets::Tone::Accent
+                } else {
+                    widgets::Tone::Ghost
+                },
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(
+                    Action::Traffic("captureToggle".into(), Value::Null),
+                    window,
+                    cx,
+                );
+            })),
+        );
         if status["dropped"].as_u64().unwrap_or(0) > 0 {
             strip = strip.child(
                 div()
                     .text_size(theme::font(12.))
                     .text_color(p.io)
                     .child(tr!(
-                        "connections.traffic.diagnosis.coverageLimit",
+                        "connections.traffic.trimmed",
                         limit = max_rows,
                         dropped = status["dropped"].as_u64().unwrap_or(0)
                     )),
@@ -2970,6 +3026,9 @@ impl Desktop {
             .overflow_hidden()
             .bg(p.layer)
             .child(strip);
+        if self.traffic_capture_open {
+            panel = panel.child(self.traffic_capture_panel(&status, window, cx));
+        }
         if let Some(diagnosis_panel) = self.traffic_diagnosis_panel(window, cx) {
             panel = panel.child(diagnosis_panel);
         }

@@ -34,9 +34,11 @@ use tokio_rustls::{
     },
 };
 
+mod capture;
 mod diagnosis;
 mod frames;
 mod sse;
+pub use capture::{CAPTURE_DEFAULT, CAPTURE_MAX, CAPTURE_MIN};
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
     CompareReport, Coverage, DEFAULT_ERROR_RATE, DEFAULT_LATENCY_MS, DEFAULT_LATENCY_PERCENT,
@@ -58,8 +60,8 @@ const DOWNLOAD_LIMIT: usize = 64 * 1024 * 1024;
 /// imports from a HAR document.
 const FRAME_LIMIT: usize = 64 * 1024;
 const MAX_FRAMES: usize = frames::MAX_FRAMES;
-/// The number of exchanges kept in memory; older ones are dropped.
-const MAX_ROWS: usize = 400;
+/// The default number of exchanges kept in memory; older ones are dropped.
+const MAX_ROWS: usize = capture::CAPTURE_DEFAULT;
 /// A request or response header block larger than this is refused.
 const HEAD_LIMIT: usize = 64 * 1024;
 /// Bodies are relayed in chunks of this size.
@@ -128,6 +130,11 @@ pub struct Status {
     pub max_rows: usize,
     /// Oldest exchanges dropped after the capture reached `max_rows`.
     pub dropped: u64,
+    /// Whether new exchanges are currently kept out of the history; traffic
+    /// is still relayed while paused.
+    pub paused: bool,
+    /// Arrival time of the last recorded exchange, Unix ms.
+    pub last_recorded_at: Option<u64>,
     /// Requested port when the proxy moved to another free port.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback_from: Option<u16>,
@@ -433,11 +440,14 @@ struct History {
     next_id: u64,
     revision: u64,
     error: Option<String>,
-    /// How many rows the list holds; 400 while capturing, the imported count
-    /// for an offline HAR view.
+    /// How many rows the list holds; the capture limit while capturing, the
+    /// imported count for an offline HAR view.
     limit: usize,
     /// Oldest rows dropped since the capture started or was last cleared.
     dropped: u64,
+    /// True while the rows came from an imported HAR document.
+    imported: bool,
+    capture: capture::CaptureState,
 }
 
 impl Default for History {
@@ -449,6 +459,8 @@ impl Default for History {
             error: None,
             limit: MAX_ROWS,
             dropped: 0,
+            imported: false,
+            capture: capture::CaptureState::default(),
         }
     }
 }
@@ -671,6 +683,23 @@ impl Traffic {
                 "runtimeUnavailable"
             });
         }
+        {
+            let mut history = self.inner.history.lock().unwrap();
+            let resumed = history.capture.resumed();
+            let cleared = if history.capture.clear_on_start {
+                history.rows.clear();
+                history.dropped = 0;
+                history.limit = history.capture.limit;
+                history.imported = false;
+                history.capture.cleared();
+                true
+            } else {
+                false
+            };
+            if resumed || cleared {
+                history.revision = history.revision.wrapping_add(1);
+            }
+        }
         log::info!("traffic proxy started; address=127.0.0.1:{bound}");
         Ok(self.status())
     }
@@ -687,6 +716,12 @@ impl Traffic {
             }
             log::info!("traffic proxy stopped; port={port}");
         }
+        {
+            let mut history = self.inner.history.lock().unwrap();
+            if history.capture.resumed() {
+                history.revision = history.revision.wrapping_add(1);
+            }
+        }
         self.status()
     }
 
@@ -694,29 +729,65 @@ impl Traffic {
         {
             let mut history = self.inner.history.lock().unwrap();
             history.rows.clear();
-            history.limit = MAX_ROWS;
+            history.limit = history.capture.limit;
             history.dropped = 0;
+            history.imported = false;
+            history.capture.cleared();
             history.revision = history.revision.wrapping_add(1);
         }
         self.status()
     }
 
+    /// Pauses or resumes recording new exchanges without touching the proxy
+    /// listener or the connections already being relayed.
+    pub fn set_paused(&self, paused: bool) -> Status {
+        {
+            let mut history = self.inner.history.lock().unwrap();
+            if history.capture.set_paused(paused) {
+                history.revision = history.revision.wrapping_add(1);
+            }
+        }
+        self.status()
+    }
+
+    /// Applies the configured history limit and clear-on-start option. The
+    /// limit is clamped to the offered range; clearing on start takes effect
+    /// the next time the proxy starts.
+    pub fn configure_capture(&self, limit: usize, clear_on_start: bool) -> Status {
+        {
+            let mut history = self.inner.history.lock().unwrap();
+            let limit = history.capture.configure(limit, clear_on_start);
+            if !history.imported {
+                history.limit = limit;
+                while history.rows.len() > limit {
+                    history.rows.pop_front();
+                    history.dropped = history.dropped.saturating_add(1);
+                }
+                history.revision = history.revision.wrapping_add(1);
+            }
+        }
+        self.status()
+    }
+
     pub fn status(&self) -> Status {
-        let (count, revision, limit, dropped) = {
+        let (count, revision, limit, dropped, paused, last_recorded_at) = {
             let history = self.inner.history.lock().unwrap();
             (
                 history.rows.len(),
                 history.revision,
                 history.limit,
                 history.dropped,
+                history.capture.paused,
+                history.capture.last_recorded_at,
             )
         };
-        self.inner.status_at(count, revision, limit, dropped)
+        self.inner
+            .status_at(count, revision, limit, dropped, paused, last_recorded_at)
     }
 
     /// The history as of `since`; rows are sent only when it changed.
     pub fn snapshot(&self, since: u64) -> Snapshot {
-        let (rows, count, revision, limit, dropped) = {
+        let (rows, count, revision, limit, dropped, paused, last_recorded_at) = {
             let history = self.inner.history.lock().unwrap();
             let revision = history.revision;
             let rows = (revision != since || since == 0 && !history.rows.is_empty())
@@ -727,10 +798,14 @@ impl Traffic {
                 revision,
                 history.limit,
                 history.dropped,
+                history.capture.paused,
+                history.capture.last_recorded_at,
             )
         };
         Snapshot {
-            status: self.inner.status_at(count, revision, limit, dropped),
+            status: self
+                .inner
+                .status_at(count, revision, limit, dropped, paused, last_recorded_at),
             rows,
             diagnosis: None,
         }
@@ -740,7 +815,7 @@ impl Traffic {
     /// lock so the findings and rows describe the same snapshot.
     pub fn snapshot_with(&self, since: u64, options: &DiagnosisOptions, now: u64) -> Snapshot {
         let running = self.inner.live.lock().unwrap().is_some();
-        let (rows, diagnosis, count, revision, limit, dropped) = {
+        let (rows, diagnosis, count, revision, limit, dropped, paused, last_recorded_at) = {
             let history = self.inner.history.lock().unwrap();
             let revision = history.revision;
             let send = revision != since || since == 0 && !history.rows.is_empty();
@@ -760,10 +835,14 @@ impl Traffic {
                 revision,
                 history.limit,
                 history.dropped,
+                history.capture.paused,
+                history.capture.last_recorded_at,
             )
         };
         Snapshot {
-            status: self.inner.status_at(count, revision, limit, dropped),
+            status: self
+                .inner
+                .status_at(count, revision, limit, dropped, paused, last_recorded_at),
             rows,
             diagnosis,
         }
@@ -945,6 +1024,7 @@ impl Traffic {
         history.rows = rows.into_iter().collect();
         history.limit = count;
         history.dropped = 0;
+        history.imported = true;
         history.revision = history.revision.wrapping_add(1);
         log::info!("traffic HAR loaded; entries={count}");
         Ok(count)
@@ -1045,12 +1125,13 @@ impl Traffic {
             }
         };
         history.rows.push_back(exchange);
-        let cap = MAX_ROWS + HAR_ENTRY_LIMIT;
+        let cap = history.capture.limit.saturating_add(HAR_ENTRY_LIMIT);
         while history.rows.len() > cap {
             history.rows.pop_front();
             history.dropped = history.dropped.saturating_add(1);
         }
         history.limit = history.limit.max(history.rows.len()).min(cap);
+        history.capture.recorded(time);
         history.revision = history.revision.wrapping_add(1);
         Ok(new_id)
     }
@@ -1100,7 +1181,16 @@ impl Inner {
         drop(live);
         live_error.or_else(|| self.history.lock().unwrap().error.clone())
     }
-    fn status_at(&self, count: usize, revision: u64, max_rows: usize, dropped: u64) -> Status {
+    #[allow(clippy::too_many_arguments)]
+    fn status_at(
+        &self,
+        count: usize,
+        revision: u64,
+        max_rows: usize,
+        dropped: u64,
+        paused: bool,
+        last_recorded_at: Option<u64>,
+    ) -> Status {
         let (running, port, fallback_from) = {
             let live = self.live.lock().unwrap();
             live.as_ref().map_or((false, DEFAULT_PORT, None), |live| {
@@ -1120,20 +1210,25 @@ impl Inner {
             revision,
             max_rows,
             dropped,
+            paused,
+            last_recorded_at,
             fallback_from,
         }
     }
     fn begin(&self, head: &RequestHead, url: &str, scheme: &str, peer: SocketAddr) -> u64 {
         let mut history = self.inner_history();
+        let time = now_ms();
+        if !history.capture.recording() {
+            let _ = scheme;
+            let _ = peer;
+            return 0;
+        }
         history.next_id += 1;
         let id = history.next_id;
         let (host, path) = split_url(url);
         history.rows.push_back(Exchange {
             id,
-            time: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
+            time,
             method: head.method.clone(),
             url: url.into(),
             host,
@@ -1162,11 +1257,14 @@ impl Inner {
             frames: frames::FrameStore::default(),
             sse: None,
         });
-        while history.rows.len() > MAX_ROWS {
+        let limit = history.capture.limit;
+        while history.rows.len() > limit {
             history.rows.pop_front();
             history.dropped = history.dropped.saturating_add(1);
         }
-        history.limit = MAX_ROWS;
+        history.limit = limit;
+        history.imported = false;
+        history.capture.recorded(time);
         history.revision = history.revision.wrapping_add(1);
         let _ = scheme;
         let _ = peer;
@@ -5015,6 +5113,174 @@ mod tests {
                 break;
             }
             assert!(Instant::now() < deadline, "SSE response was not captured");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn capture_limit_pause_clear_and_clear_on_start_control_history() {
+        let dir = temp_dir("capture-settings");
+        let traffic = Traffic::new(&dir);
+        let head = RequestHead {
+            method: "GET".into(),
+            target: "/".into(),
+            version: "HTTP/1.1".into(),
+            headers: Vec::new(),
+        };
+        let peer = SocketAddr::from(([127, 0, 0, 1], 4_000));
+        let status = traffic.configure_capture(5, false);
+        assert_eq!(status.max_rows, capture::CAPTURE_MIN);
+        for _ in 0..105 {
+            traffic
+                .inner
+                .begin(&head, "http://example.test/", "http", peer);
+        }
+        let status = traffic.status();
+        assert_eq!(status.count, 100);
+        assert_eq!(status.max_rows, 100);
+        assert_eq!(status.dropped, 5);
+        assert!(status.last_recorded_at.is_some());
+        assert!(!status.paused);
+
+        let status = traffic.configure_capture(200, false);
+        assert_eq!(status.count, 100);
+        assert_eq!(status.max_rows, 200);
+        traffic.set_paused(true);
+        let recorded = traffic.status().last_recorded_at;
+        assert_eq!(
+            traffic
+                .inner
+                .begin(&head, "http://example.test/", "http", peer),
+            0
+        );
+        let status = traffic.status();
+        assert!(status.paused);
+        assert_eq!(status.count, 100);
+        assert_eq!(status.last_recorded_at, recorded);
+
+        let status = traffic.clear();
+        assert_eq!(status.count, 0);
+        assert_eq!(status.dropped, 0);
+        assert!(status.paused);
+        assert_eq!(status.last_recorded_at, None);
+        assert_eq!(status.max_rows, 200);
+        traffic.set_paused(false);
+        assert!(
+            traffic
+                .inner
+                .begin(&head, "http://example.test/", "http", peer)
+                > 0
+        );
+
+        traffic.configure_capture(100, true);
+        assert_eq!(traffic.status().count, 1);
+        let started = traffic.start(0).expect("proxy starts");
+        assert!(started.running);
+        assert_eq!(started.count, 0);
+        assert_eq!(started.dropped, 0);
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn paused_capture_forwards_traffic_and_resumes_on_the_same_connection() {
+        let dir = temp_dir("pause");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        let port = status.port;
+        let paused = traffic.set_paused(true);
+        assert!(paused.paused);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let forwarded = runtime.block_on(async move {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let _origin = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                for _ in 0..2 {
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    loop {
+                        stream.read_exact(&mut byte).await.unwrap();
+                        head.push(byte[0]);
+                        if head.ends_with(b"\r\n\r\n") {
+                            break;
+                        }
+                    }
+                    let response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok";
+                    stream.write_all(response).await.unwrap();
+                }
+            });
+            async fn read_response(stream: &mut TcpStream) -> Vec<u8> {
+                let mut body = Vec::new();
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                loop {
+                    stream.read_exact(&mut byte).await.unwrap();
+                    head.push(byte[0]);
+                    if head.ends_with(b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                body.extend_from_slice(&head);
+                let mut tail = [0u8; 2];
+                stream.read_exact(&mut tail).await.unwrap();
+                body.extend_from_slice(&tail);
+                body
+            }
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            let first = format!(
+                "GET http://127.0.0.1:{origin_port}/paused HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: keep-alive\r\n\r\n"
+            );
+            client.write_all(first.as_bytes()).await.unwrap();
+            let response = read_response(&mut client).await;
+            assert!(String::from_utf8_lossy(&response).ends_with("ok"));
+            (client, origin_port)
+        });
+        let (mut client, origin_port) = forwarded;
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            if traffic.status().count == 0 && traffic.status().running {
+                break;
+            }
+            assert!(Instant::now() < deadline, "paused capture recorded a row");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(traffic.status().count, 0);
+        assert!(traffic.status().paused);
+        let resumed = traffic.set_paused(false);
+        assert!(!resumed.paused);
+        runtime.block_on(async move {
+            let second = format!(
+                "GET http://127.0.0.1:{origin_port}/resumed HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n"
+            );
+            client.write_all(second.as_bytes()).await.unwrap();
+            let mut response = Vec::new();
+            client.read_to_end(&mut response).await.unwrap();
+            assert!(String::from_utf8_lossy(&response).ends_with("ok"));
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let snapshot = traffic.snapshot(0);
+            if snapshot.rows.as_ref().is_some_and(|rows| {
+                rows.len() == 1
+                    && rows[0].finished
+                    && rows[0].path == "/resumed"
+                    && rows[0].status == Some(200)
+            }) {
+                let status = snapshot.status;
+                assert!(status.last_recorded_at.is_some());
+                assert_eq!(status.paused, false);
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "resumed request was not recorded"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
         traffic.stop();

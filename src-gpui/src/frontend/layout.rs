@@ -1259,7 +1259,8 @@ impl Desktop {
                 let row = row.child(view);
                 if self.network_view == "traffic" {
                     let running = boolean(&self.traffic_status, "running");
-                    row.child(self.tool_button(
+                    let paused = boolean(&self.traffic_status, "paused");
+                    let mut row = row.child(self.tool_button(
                         "traffic-toggle",
                         label(if running {
                             "connections.traffic.stop"
@@ -1270,8 +1271,22 @@ impl Desktop {
                         Action::Traffic("toggle".into(), Value::Null),
                         running,
                         cx,
-                    ))
-                    .child(self.tool_button(
+                    ));
+                    if running {
+                        row = row.child(self.tool_button(
+                            "traffic-pause",
+                            label(if paused {
+                                "connections.traffic.resume"
+                            } else {
+                                "connections.traffic.pause"
+                            }),
+                            Some(if paused { "PlayIcon" } else { "PauseIcon" }),
+                            Action::Traffic("pause".into(), Value::Null),
+                            paused,
+                            cx,
+                        ));
+                    }
+                    row.child(self.tool_button(
                         "traffic-ca",
                         label("connections.traffic.installCa"),
                         Some("ShieldIcon"),

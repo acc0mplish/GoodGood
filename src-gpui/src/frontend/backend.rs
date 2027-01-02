@@ -594,6 +594,44 @@ impl Desktop {
             cx.notify();
             return;
         }
+        if pending.command == "set_traffic_capture" {
+            match result {
+                Ok(value) => {
+                    self.traffic_error = None;
+                    self.traffic_capture_open = false;
+                    if let Some(settings) =
+                        self.data.get_mut("settings").and_then(Value::as_object_mut)
+                    {
+                        for (argument, key) in [
+                            ("limit", "trafficCaptureLimit"),
+                            ("clearOnStart", "trafficClearOnStart"),
+                        ] {
+                            if let Some(value) = pending.args.get(argument).cloned() {
+                                settings.insert(key.into(), value);
+                            }
+                        }
+                    }
+                    if value.is_object() {
+                        self.traffic_status = value;
+                    }
+                    if self.page == "network" && self.network_view == "traffic" {
+                        self.request(
+                            "traffic_snapshot",
+                            json!({"revision": self.traffic_revision}),
+                            Some("traffic"),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                Err(error) => {
+                    self.traffic_error =
+                        Some(error.as_str().unwrap_or("invalidCaptureLimit").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
         if pending.command == "save_traffic_body" || pending.command == "save_traffic_frame" {
             match result {
                 Ok(value) if value.as_bool() == Some(true) => {
@@ -717,7 +755,11 @@ impl Desktop {
         }
         if matches!(
             pending.command.as_str(),
-            "start_traffic" | "stop_traffic" | "clear_traffic" | "install_traffic_ca"
+            "start_traffic"
+                | "stop_traffic"
+                | "clear_traffic"
+                | "install_traffic_ca"
+                | "set_traffic_paused"
         ) {
             self.traffic_busy = false;
             match result {
@@ -2548,6 +2590,69 @@ impl Desktop {
                     self.traffic_busy = true;
                     self.traffic_error = None;
                     self.request("clear_traffic", json!({}), None, window, cx);
+                }
+                "pause" => {
+                    if self.traffic_busy || !boolean(&self.traffic_status, "running") {
+                        return;
+                    }
+                    self.traffic_busy = true;
+                    self.traffic_error = None;
+                    let paused = !boolean(&self.traffic_status, "paused");
+                    self.request(
+                        "set_traffic_paused",
+                        json!({"paused": paused}),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+                "captureToggle" => {
+                    self.traffic_capture_open = !self.traffic_capture_open;
+                    self.traffic_error = None;
+                    if self.traffic_capture_open {
+                        let settings = self.data.get("settings").cloned().unwrap_or(Value::Null);
+                        let limit =
+                            super::pages::traffic::capture::capture_limit_from_settings(&settings)
+                                .to_string();
+                        self.traffic_clear_on_start_draft =
+                            super::pages::traffic::capture::clear_on_start_from_settings(&settings);
+                        let input = cx.new(|cx| {
+                            let mut state = InputState::new(window, cx);
+                            state.set_value(limit, window, cx);
+                            state
+                        });
+                        self.forms.insert("trafficCaptureLimit".into(), input);
+                    }
+                }
+                "captureClearOnStart" => {
+                    self.traffic_clear_on_start_draft = !self.traffic_clear_on_start_draft;
+                }
+                "captureApply" => {
+                    let text = self
+                        .forms
+                        .get("trafficCaptureLimit")
+                        .map(|input| input.read(cx).value().trim().to_owned())
+                        .unwrap_or_default();
+                    let Some(limit) = super::pages::traffic::capture::parse_capture_limit(&text)
+                    else {
+                        self.traffic_error = Some("invalidCaptureLimit".into());
+                        return;
+                    };
+                    self.traffic_error = None;
+                    self.request(
+                        "set_traffic_capture",
+                        json!({
+                            "limit": limit,
+                            "clearOnStart": self.traffic_clear_on_start_draft,
+                        }),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+                "captureClose" => {
+                    self.traffic_capture_open = false;
+                    self.traffic_error = None;
                 }
                 "ca" => {
                     if self.traffic_busy {

@@ -116,7 +116,8 @@
     "curl": "comando curl",
     "cookies": "cookies",
     "query": "parámetros de consulta",
-    "frames": "frames de WebSocket"
+    "frames": "frames de WebSocket",
+    "env": "comando de entorno"
   },
   "view": {
     "connections": "Conexiones",
@@ -163,7 +164,13 @@
       "apply": "Aplicar",
       "close": "Cerrar"
     },
+    "clients": "Clientes del proxy: {clients}",
+    "clientPid": "PID {pid}",
     "guide": {
+      "envTitle": "Ejecutar en un shell",
+      "envHint": "Pegue el comando siguiente en PowerShell o cmd para aplicar las variables de entorno del proxy solo a los programas iniciados desde ese shell. No se cambian el proxy del sistema de Windows ni WinHTTP.",
+      "copyPowerShell": "Copiar comando de PowerShell",
+      "copyCmd": "Copiar comando de cmd",
       "open": "Guía de conexión",
       "title": "Conecte un navegador o una aplicación al proxy",
       "intro": "GoodGood no cambia la configuración del proxy del sistema. Solo las solicitudes que pasan por este proxy aparecen en la lista.",
@@ -173,7 +180,7 @@
       "step2": "Abra Chrome a través del proxy o configure el proxy HTTP del navegador o la aplicación en {address}.",
       "openChrome": "Abrir Chrome a través del proxy",
       "openApp": "Abrir otra aplicación a través del proxy…",
-      "appWarning": "No se cambian el proxy del sistema de Windows ni WinHTTP; solo la aplicación elegida recibe las variables de entorno del proxy (y --proxy-server en aplicaciones Chromium/Electron). Cierre una aplicación ya en ejecución antes de abrirla. Las aplicaciones que ignoran el proxy, fijan certificados o los servicios que no heredan variables de entorno necesitan su propia configuración. Si GoodGood se ejecuta como administrador, la aplicación también se inicia como administrador.",
+      "appWarning": "No se cambian el proxy del sistema de Windows ni WinHTTP; solo la aplicación elegida recibe las variables de entorno del proxy (y --proxy-server en aplicaciones Chromium/Electron). Cierre una aplicación ya en ejecución antes de abrirla; una instancia existente puede ignorar la nueva configuración. Las aplicaciones que ignoran el proxy o prefieren su propia configuración, y los servicios de servidor que no heredan variables de entorno, necesitan su propia configuración de aplicación o servicio; GoodGood no cambia la configuración de los servicios de servidor. Las aplicaciones que fijan certificados o usan su propio almacén de CA pueden fallar en el descifrado TLS; añada esos hosts a la lista de omisión de TLS. Si GoodGood se ejecuta como administrador, la aplicación también se inicia como administrador.",
       "step3Title": "Confiar en el certificado HTTPS",
       "step3": "Para leer HTTPS, instale el certificado CA y reinicie el navegador. En Firefox, importe el certificado CA o active security.enterprise_roots.enabled.",
       "installed": "Certificado CA instalado"

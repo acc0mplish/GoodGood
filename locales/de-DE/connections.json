@@ -116,7 +116,8 @@
     "curl": "curl-Befehl",
     "cookies": "Cookies",
     "query": "Abfrageparameter",
-    "frames": "WebSocket-Frames"
+    "frames": "WebSocket-Frames",
+    "env": "Umgebungsbefehl"
   },
   "view": {
     "connections": "Verbindungen",
@@ -163,7 +164,13 @@
       "apply": "Anwenden",
       "close": "Schließen"
     },
+    "clients": "Proxy-Clients: {clients}",
+    "clientPid": "PID {pid}",
     "guide": {
+      "envTitle": "In einer Shell ausführen",
+      "envHint": "Fügen Sie den folgenden Befehl in PowerShell oder cmd ein, um die Proxy-Umgebungsvariablen nur auf Programme anzuwenden, die aus dieser Shell gestartet werden. Systemproxy- und WinHTTP-Einstellungen von Windows werden nicht geändert.",
+      "copyPowerShell": "PowerShell-Befehl kopieren",
+      "copyCmd": "cmd-Befehl kopieren",
       "open": "Verbindungsleitfaden",
       "title": "Browser oder App mit dem Proxy verbinden",
       "intro": "GoodGood ändert die System-Proxyeinstellungen nicht. Nur Anfragen über diesen Proxy erscheinen in der Liste.",
@@ -173,7 +180,7 @@
       "step2": "Öffnen Sie Chrome über den Proxy oder stellen Sie den HTTP-Proxy des Browsers oder der App auf {address} ein.",
       "openChrome": "Chrome über den Proxy öffnen",
       "openApp": "Andere App über den Proxy öffnen…",
-      "appWarning": "Systemproxy- und WinHTTP-Einstellungen von Windows werden nicht geändert; nur die gewählte App erhält die Proxy-Umgebungsvariablen (bei Chromium/Electron-Apps zusätzlich --proxy-server). Schließen Sie eine bereits laufende App vor dem Start. Apps, die Proxys ignorieren, Zertifikate pinnen, sowie Dienste ohne geerbte Umgebungsvariablen brauchen eigene Einstellungen. Läuft GoodGood erhöht, startet die App ebenfalls erhöht.",
+      "appWarning": "Systemproxy- und WinHTTP-Einstellungen von Windows werden nicht geändert; nur die gewählte App erhält die Proxy-Umgebungsvariablen (bei Chromium/Electron-Apps zusätzlich --proxy-server). Schließen Sie eine bereits laufende App vor dem Start; eine vorhandene Instanz kann die neuen Einstellungen ignorieren. Apps, die Proxys ignorieren oder eigene Proxy-Einstellungen bevorzugen, sowie Serverdienste ohne geerbte Umgebungsvariablen brauchen eigene App- oder Diensteinstellungen; GoodGood ändert die Einstellungen von Serverdiensten nicht. Apps, die Zertifikate pinnen oder einen eigenen CA-Speicher nutzen, können bei der TLS-Entschlüsselung fehlschlagen; nehmen Sie solche Hosts in die TLS-Ausnahmeliste auf. Läuft GoodGood erhöht, startet die App ebenfalls erhöht.",
       "step3Title": "HTTPS-Zertifikat vertrauen",
       "step3": "Um HTTPS zu lesen, installieren Sie das CA-Zertifikat und starten Sie den Browser neu. Für Firefox das CA-Zertifikat importieren oder security.enterprise_roots.enabled aktivieren.",
       "installed": "CA-Zertifikat installiert"

@@ -1020,6 +1020,7 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "list_connections" => Ok(serde_json::to_value(crate::commands::list_connections())
             .expect("serializable command response")),
         "traffic_snapshot" => Ok(serde_json::to_value(crate::commands::traffic_snapshot(
+            host.clone(),
             host.state(),
             host.state(),
             argument::<u64>(&args, "revision")?,

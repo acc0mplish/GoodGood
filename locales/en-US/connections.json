@@ -116,7 +116,8 @@
     "curl": "curl command",
     "cookies": "cookies",
     "query": "query parameters",
-    "frames": "WebSocket frames"
+    "frames": "WebSocket frames",
+    "env": "environment command"
   },
   "view": {
     "connections": "Connections",
@@ -163,7 +164,13 @@
       "apply": "Apply",
       "close": "Close"
     },
+    "clients": "Proxy clients: {clients}",
+    "clientPid": "PID {pid}",
     "guide": {
+      "envTitle": "Run in a shell",
+      "envHint": "Paste the command below into PowerShell or cmd to apply the proxy environment variables only to programs started from that shell. Windows system proxy and WinHTTP settings are not changed.",
+      "copyPowerShell": "Copy PowerShell command",
+      "copyCmd": "Copy cmd command",
       "open": "Connect guide",
       "title": "Connect a browser or app to the proxy",
       "intro": "GoodGood does not change system proxy settings. Only requests sent through this proxy appear in the list.",
@@ -173,7 +180,7 @@
       "step2": "Open Chrome through the proxy or set the HTTP proxy of the browser or app to {address}.",
       "openChrome": "Open Chrome through the proxy",
       "openApp": "Open another app through the proxy…",
-      "appWarning": "Windows system proxy and WinHTTP settings are not changed; only the chosen app receives the proxy environment variables (and --proxy-server for Chromium/Electron apps). Close an already-running app before launching it. Apps that ignore proxies, pin certificates, or services that do not inherit environment variables need their own app or service settings. If GoodGood is elevated, the launched app is elevated too.",
+      "appWarning": "Windows system proxy and WinHTTP settings are not changed; only the chosen app receives the proxy environment variables (and --proxy-server for Chromium/Electron apps). Close an already-running app before launching it; an existing instance may ignore the new settings. Apps that ignore proxies or prefer their own proxy settings, and server services that do not inherit environment variables, need their own app or service settings; GoodGood does not change server service settings. Apps that pin certificates or use their own CA store may fail TLS decryption; add those hosts to the TLS bypass list. If GoodGood is elevated, the launched app is elevated too.",
       "step3Title": "Trust the HTTPS certificate",
       "step3": "To read HTTPS, install the CA certificate and restart the browser. For Firefox, import the CA certificate or enable security.enterprise_roots.enabled.",
       "installed": "CA certificate installed"

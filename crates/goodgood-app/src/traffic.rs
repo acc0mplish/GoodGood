@@ -14,7 +14,10 @@ use std::{
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -129,6 +132,10 @@ pub struct Status {
     /// Requested port when the proxy moved to another free port.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback_from: Option<u16>,
+    /// The existing `NO_PROXY` value, kept for copyable environment guidance.
+    pub no_proxy: String,
+    /// Active or recently connected processes, resolved by the host.
+    pub clients: Vec<crate::proxy_app::ClientProcess>,
 }
 
 #[derive(Clone, Serialize)]
@@ -461,6 +468,10 @@ struct Inner {
     /// Capture scope and bypass hosts, read for each new connection so that
     /// a settings change applies without stopping the proxy.
     scope: Mutex<CaptureScope>,
+    /// Client ephemeral ports seen on the proxy, with a generation token,
+    /// last activity and whether the connection is still open.
+    client_ports: Mutex<HashMap<u16, (u64, Instant, bool)>>,
+    next_client: AtomicU64,
 }
 
 struct Live {
@@ -542,8 +553,21 @@ impl Traffic {
                 client,
                 live: Mutex::new(None),
                 scope: Mutex::new(CaptureScope::default()),
+                client_ports: Mutex::new(HashMap::new()),
+                next_client: AtomicU64::new(1),
             }),
         }
+    }
+
+    /// Client ports that are still connected or were seen within
+    /// `retention`, for resolving to owning processes.
+    pub fn client_ports(&self, retention: Duration) -> Vec<u16> {
+        let now = Instant::now();
+        let mut ports = self.inner.client_ports.lock().unwrap();
+        ports.retain(|_, (_, seen, active)| {
+            *active || now.saturating_duration_since(*seen) <= retention
+        });
+        ports.keys().copied().collect()
     }
 
     /// Replaces the capture scope. The proxy keeps running; connections
@@ -1138,6 +1162,8 @@ impl Inner {
             max_rows,
             dropped,
             fallback_from,
+            no_proxy: String::new(),
+            clients: Vec::new(),
         }
     }
     fn begin(&self, head: &RequestHead, url: &str, scheme: &str, peer: SocketAddr) -> u64 {
@@ -2871,7 +2897,40 @@ struct Upstream {
     certificate_expires_at: Option<u64>,
 }
 
+/// Tracks one proxy client connection until it ends so the interface can
+/// show which programs are using the proxy.
+struct ClientMark {
+    inner: Arc<Inner>,
+    port: u16,
+    token: u64,
+}
+
+impl ClientMark {
+    fn open(inner: Arc<Inner>, port: u16) -> Self {
+        let token = inner.next_client.fetch_add(1, Ordering::Relaxed);
+        inner
+            .client_ports
+            .lock()
+            .unwrap()
+            .insert(port, (token, Instant::now(), true));
+        Self { inner, port, token }
+    }
+}
+
+impl Drop for ClientMark {
+    fn drop(&mut self) {
+        let mut ports = self.inner.client_ports.lock().unwrap();
+        if let Some(entry) = ports.get_mut(&self.port)
+            && entry.0 == self.token
+        {
+            entry.1 = Instant::now();
+            entry.2 = false;
+        }
+    }
+}
+
 async fn serve_connection(stream: TcpStream, peer: SocketAddr, inner: Arc<Inner>) {
+    let _client = ClientMark::open(inner.clone(), peer.port());
     let _ = stream.set_nodelay(true);
     let reader = BufReader::new(stream);
     let (read, mut write) = tokio::io::split(reader);
@@ -5888,6 +5947,31 @@ mod tests {
         assert_eq!(origin_seen, b"hello");
         let row = wait_for_tunnel(&traffic, "outOfScope");
         assert_eq!(row.host, "127.0.0.1");
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn client_ports_show_active_connections_and_fade_after_close() {
+        let dir = temp_dir("clients");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        let stream =
+            std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, status.port)).expect("connect");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while traffic.client_ports(Duration::ZERO).is_empty() {
+            assert!(
+                Instant::now() < deadline,
+                "client connection was not tracked"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(stream);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !traffic.client_ports(Duration::ZERO).is_empty() {
+            assert!(Instant::now() < deadline, "closed client was not released");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         traffic.stop();
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -116,7 +116,8 @@
     "curl": "curl 명령",
     "cookies": "쿠키",
     "query": "쿼리 매개변수",
-    "frames": "WebSocket 프레임"
+    "frames": "WebSocket 프레임",
+    "env": "환경 변수 명령"
   },
   "view": {
     "connections": "연결",
@@ -163,7 +164,13 @@
       "apply": "적용",
       "close": "닫기"
     },
+    "clients": "프록시 클라이언트: {clients}",
+    "clientPid": "PID {pid}",
     "guide": {
+      "envTitle": "셸에서 실행할 명령",
+      "envHint": "아래 명령을 PowerShell이나 cmd에 붙여 넣으면 이 셸에서 실행하는 프로그램에만 프록시 환경 변수가 적용됩니다. 시스템 프록시와 WinHTTP 설정은 바꾸지 않습니다.",
+      "copyPowerShell": "PowerShell 명령 복사",
+      "copyCmd": "cmd 명령 복사",
       "open": "연결 안내",
       "title": "브라우저나 앱을 프록시에 연결합니다",
       "intro": "GoodGood은 시스템 프록시 설정을 바꾸지 않습니다. 이 프록시를 거치는 요청만 목록에 표시합니다.",
@@ -173,7 +180,7 @@
       "step2": "프록시로 Chrome을 열거나 브라우저와 앱의 HTTP 프록시를 {address}로 설정합니다.",
       "openChrome": "프록시로 Chrome 열기",
       "openApp": "다른 앱으로 프록시 열기…",
-      "appWarning": "Windows 시스템 프록시와 WinHTTP 설정은 바꾸지 않고 선택한 앱에만 프록시 환경 변수(Chromium/Electron 앱은 --proxy-server 포함)를 적용합니다. 이미 실행 중인 앱은 종료 후 실행해야 하며, 프록시를 무시하거나 인증서 피닝을 쓰는 앱·환경 변수를 물려받지 않는 서비스는 해당 앱·서비스 설정에 직접 지정해야 합니다. GoodGood이 관리자 권한이면 실행한 앱도 관리자 권한으로 시작됩니다.",
+      "appWarning": "Windows 시스템 프록시와 WinHTTP 설정은 바꾸지 않으며 선택한 앱에만 프록시 환경 변수(Chromium/Electron 앱은 --proxy-server 포함)를 적용합니다. 이미 실행 중인 앱은 기존 인스턴스가 새 설정을 무시할 수 있으므로 종료한 뒤 실행해야 합니다. 프록시를 무시하거나 자체 프록시 설정을 우선하는 앱, 환경 변수를 물려받지 않는 서버 서비스는 트래픽이 잡히지 않으므로 해당 앱·서비스 설정에 직접 지정해야 하며, GoodGood은 서버 서비스 설정을 대신 바꾸지 않습니다. 인증서 피닝이나 자체 CA 저장소를 쓰는 앱은 TLS 복호화가 실패할 수 있으므로 그런 호스트는 TLS 복호화 우회 설정이 필요합니다. GoodGood이 관리자 권한으로 실행 중이면 선택한 앱도 같은 관리자 권한으로 시작됩니다.",
       "step3Title": "HTTPS 인증서 신뢰",
       "step3": "HTTPS를 보려면 CA 인증서를 설치하고 브라우저를 다시 시작합니다. Firefox는 CA 인증서를 직접 가져오거나 security.enterprise_roots.enabled를 켭니다.",
       "installed": "CA 인증서 설치됨"

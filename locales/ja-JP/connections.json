@@ -116,7 +116,8 @@
     "curl": "curl コマンド",
     "cookies": "Cookie",
     "query": "クエリ パラメーター",
-    "frames": "WebSocket フレーム"
+    "frames": "WebSocket フレーム",
+    "env": "環境変数コマンド"
   },
   "view": {
     "connections": "接続",
@@ -163,7 +164,13 @@
       "apply": "適用",
       "close": "閉じる"
     },
+    "clients": "プロキシーのクライアント: {clients}",
+    "clientPid": "PID {pid}",
     "guide": {
+      "envTitle": "シェルで実行",
+      "envHint": "次のコマンドを PowerShell または cmd に貼り付けると、そのシェルから起動したプログラムにだけプロキシーの環境変数を適用します。Windows のシステムプロキシーと WinHTTP の設定は変更しません。",
+      "copyPowerShell": "PowerShell コマンドをコピー",
+      "copyCmd": "cmd コマンドをコピー",
       "open": "接続ガイド",
       "title": "ブラウザーまたはアプリをプロキシーに接続します",
       "intro": "GoodGood はシステムのプロキシー設定を変更しません。このプロキシーを通るリクエストだけが一覧に表示されます。",
@@ -173,7 +180,7 @@
       "step2": "プロキシー経由で Chrome を開くか、ブラウザーやアプリの HTTP プロキシーを {address} に設定します。",
       "openChrome": "プロキシー経由で Chrome を開く",
       "openApp": "別のアプリをプロキシー経由で開く…",
-      "appWarning": "Windows のシステムプロキシーと WinHTTP の設定は変更せず、選んだアプリにだけプロキシーの環境変数（Chromium/Electron アプリには --proxy-server も）を渡します。実行中のアプリは終了してから開いてください。プロキシーを無視するアプリ、証明書を固定するアプリ、環境変数を継承しないサービスは、それぞれのアプリ・サービス設定が必要です。GoodGood が管理者権限なら、開いたアプリも管理者権限で起動します。",
+      "appWarning": "Windows のシステムプロキシーと WinHTTP の設定は変更せず、選んだアプリにだけプロキシーの環境変数（Chromium/Electron アプリには --proxy-server も）を渡します。実行中のアプリは既存のインスタンスが新しい設定を無視することがあるため、終了してから開いてください。プロキシーを無視するアプリや独自のプロキシー設定を優先するアプリ、環境変数を継承しないサーバーサービスは、それぞれのアプリ・サービス設定が必要で、GoodGood はサーバーサービスの設定を代わりに変更しません。証明書を固定したり独自の CA ストアを使うアプリは TLS 復号に失敗することがあるため、そのホストを TLS 復号例外に追加してください。GoodGood が管理者権限なら、開いたアプリも管理者権限で起動します。",
       "step3Title": "HTTPS 証明書を信頼",
       "step3": "HTTPS を表示するには、CA 証明書をインストールしてブラウザーを再起動します。Firefox では CA 証明書をインポートするか、security.enterprise_roots.enabled を有効にします。",
       "installed": "CA 証明書インストール済み"

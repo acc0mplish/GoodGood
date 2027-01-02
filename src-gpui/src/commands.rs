@@ -3886,7 +3886,48 @@ fn traffic_status(
     mut status: goodgood_app::traffic::Status,
 ) -> goodgood_app::traffic::Status {
     status.ca_trusted = traffic_ca_trusted(state);
+    status.no_proxy = std::env::var("NO_PROXY").unwrap_or_default();
     status
+}
+
+/// Resolves the proxy's active or recent client ports to their owning
+/// processes using the existing socket table and the latest process sample.
+/// No extra sampling is started here.
+fn traffic_clients(
+    app: &crate::native_runtime::Host,
+    state: &AppState,
+    status: &goodgood_app::traffic::Status,
+) -> Vec<goodgood_app::proxy_app::ClientProcess> {
+    if !status.running {
+        return Vec::new();
+    }
+    let ports = state
+        .traffic
+        .client_ports(std::time::Duration::from_secs(60));
+    if ports.is_empty() {
+        return Vec::new();
+    }
+    let Some(latest) = app.try_state::<Latest>() else {
+        return Vec::new();
+    };
+    let snapshot = latest.0.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let processes: Vec<(u32, String, String)> = snapshot
+        .map(|snapshot| {
+            snapshot
+                .processes
+                .iter()
+                .map(|process| {
+                    (
+                        process.pid,
+                        process.name.to_string(),
+                        process.description.as_deref().unwrap_or("").to_owned(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let connections = goodgood_core::connections::list();
+    goodgood_app::proxy_app::client_processes(&ports, status.port, &connections, &processes)
 }
 
 fn traffic_ca_trusted(state: &AppState) -> bool {
@@ -4012,6 +4053,7 @@ fn certificate_installed(_: &[u8]) -> bool {
 /// The traffic history as of `revision`: the rows and diagnosis come only when
 /// it changed.
 pub fn traffic_snapshot(
+    app: crate::native_runtime::Host,
     state: State<'_, AppState>,
     settings: State<'_, SettingsStore>,
     revision: u64,
@@ -4023,6 +4065,7 @@ pub fn traffic_snapshot(
         .traffic
         .snapshot_with(revision, &options, traffic_now_ms());
     snapshot.status = traffic_status(&state, snapshot.status);
+    snapshot.status.clients = traffic_clients(&app, &state, &snapshot.status);
     snapshot
 }
 
@@ -4390,45 +4433,10 @@ fn proxy_app_plan(
         return Err("notProgram");
     }
     let parent = program.parent().ok_or("notProgram")?;
-    let chromium = [
-        "icudtl.dat",
-        "v8_context_snapshot.bin",
-        "chrome_elf.dll",
-        "resources.pak",
-    ]
-    .iter()
-    .any(|name| parent.join(name).is_file());
-    let proxy = format!("http://{address}");
-    let mut env = vec![
-        ("HTTP_PROXY".to_owned(), proxy.clone()),
-        ("HTTPS_PROXY".to_owned(), proxy.clone()),
-        ("ALL_PROXY".to_owned(), proxy.clone()),
-    ];
-    let mut no_proxy = existing_no_proxy.unwrap_or_default().trim().to_owned();
-    for entry in ["localhost", "127.0.0.1", "::1"] {
-        if !no_proxy
-            .split(',')
-            .any(|part| part.trim().eq_ignore_ascii_case(entry))
-        {
-            if !no_proxy.is_empty() {
-                no_proxy.push(',');
-            }
-            no_proxy.push_str(entry);
-        }
-    }
-    env.push(("NO_PROXY".to_owned(), no_proxy));
-    if !ca_path.is_empty() && std::path::Path::new(ca_path).is_file() {
-        for key in [
-            "SSL_CERT_FILE",
-            "NODE_EXTRA_CA_CERTS",
-            "REQUESTS_CA_BUNDLE",
-            "CURL_CA_BUNDLE",
-        ] {
-            env.push((key.to_owned(), ca_path.to_owned()));
-        }
-    }
+    let chromium = goodgood_app::proxy_app::is_chromium_layout(parent);
+    let env = goodgood_app::proxy_app::proxy_environment(address, ca_path, existing_no_proxy);
     let args = if chromium {
-        vec![format!("--proxy-server={proxy}")]
+        goodgood_app::proxy_app::chromium_args(address)
     } else {
         Vec::new()
     };

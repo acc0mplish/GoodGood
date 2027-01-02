@@ -116,7 +116,8 @@
     "curl": "commande curl",
     "cookies": "cookies",
     "query": "paramètres de requête",
-    "frames": "frames WebSocket"
+    "frames": "frames WebSocket",
+    "env": "commande d’environnement"
   },
   "view": {
     "connections": "Connexions",
@@ -163,7 +164,13 @@
       "apply": "Appliquer",
       "close": "Fermer"
     },
+    "clients": "Clients du proxy : {clients}",
+    "clientPid": "PID {pid}",
     "guide": {
+      "envTitle": "Exécuter dans un shell",
+      "envHint": "Collez la commande ci-dessous dans PowerShell ou cmd pour n’appliquer les variables d’environnement du proxy qu’aux programmes lancés depuis ce shell. Les paramètres du proxy système Windows et WinHTTP ne sont pas modifiés.",
+      "copyPowerShell": "Copier la commande PowerShell",
+      "copyCmd": "Copier la commande cmd",
       "open": "Guide de connexion",
       "title": "Connecter un navigateur ou une application au proxy",
       "intro": "GoodGood ne modifie pas les paramètres de proxy du système. Seules les requêtes passant par ce proxy apparaissent dans la liste.",
@@ -173,7 +180,7 @@
       "step2": "Ouvrez Chrome via le proxy ou définissez le proxy HTTP du navigateur ou de l'application sur {address}.",
       "openChrome": "Ouvrir Chrome via le proxy",
       "openApp": "Ouvrir une autre application via le proxy…",
-      "appWarning": "Les paramètres du proxy système Windows et WinHTTP ne sont pas modifiés ; seule l'application choisie reçoit les variables d'environnement du proxy (et --proxy-server pour les applications Chromium/Electron). Fermez une application déjà ouverte avant de la lancer. Les applications qui ignorent le proxy, épinglent les certificats ou les services qui n'héritent pas des variables d'environnement ont besoin de leurs propres réglages. Si GoodGood est élevé, l'application lancée l'est aussi.",
+      "appWarning": "Les paramètres du proxy système Windows et WinHTTP ne sont pas modifiés ; seule l'application choisie reçoit les variables d'environnement du proxy (et --proxy-server pour les applications Chromium/Electron). Fermez une application déjà ouverte avant de la lancer ; une instance existante peut ignorer les nouveaux réglages. Les applications qui ignorent le proxy ou préfèrent leurs propres réglages, ainsi que les services serveur qui n'héritent pas des variables d'environnement, ont besoin de leurs propres réglages ; GoodGood ne modifie pas les réglages des services serveur. Les applications qui épinglent les certificats ou utilisent leur propre magasin de CA peuvent échouer au déchiffrement TLS ; ajoutez ces hôtes à la liste d'exception TLS. Si GoodGood est élevé, l'application lancée l'est aussi.",
       "step3Title": "Faire confiance au certificat HTTPS",
       "step3": "Pour lire HTTPS, installez le certificat CA et redémarrez le navigateur. Pour Firefox, importez le certificat CA ou activez security.enterprise_roots.enabled.",
       "installed": "Certificat CA installé"

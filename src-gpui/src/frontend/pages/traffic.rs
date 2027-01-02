@@ -2280,6 +2280,32 @@ impl Desktop {
                         total = max_rows
                     )),
             );
+        let clients = status["clients"].as_array().cloned().unwrap_or_default();
+        if running && !clients.is_empty() {
+            let listed: Vec<String> = clients
+                .iter()
+                .map(|client| {
+                    let pid = client["pid"].as_u64().unwrap_or(0);
+                    let name = text(client, "name");
+                    let shown = if name.is_empty() {
+                        tr!("connections.traffic.clientPid", pid = pid)
+                    } else {
+                        name.to_owned()
+                    };
+                    format!("{shown} ({})", client["connections"].as_u64().unwrap_or(1))
+                })
+                .collect();
+            strip = strip.child(
+                div()
+                    .text_size(theme::font(11.))
+                    .text_color(p.muted)
+                    .truncate()
+                    .child(tr!(
+                        "connections.traffic.clients",
+                        clients = listed.join(", ")
+                    )),
+            );
+        }
         if status["dropped"].as_u64().unwrap_or(0) > 0 {
             strip = strip.child(
                 div()
@@ -2867,7 +2893,7 @@ impl Desktop {
         let splitter = self.traffic_detail_splitter(window, cx);
         let guide = self
             .traffic_guide
-            .then(|| self.traffic_guide_panel(&address, running, ca_trusted, cx));
+            .then(|| self.traffic_guide_panel(&address, &status, running, ca_trusted, cx));
         let mut panel = div()
             .flex_1()
             .min_h_0()
@@ -2978,6 +3004,7 @@ impl Desktop {
     fn traffic_guide_panel(
         &self,
         address: &str,
+        status: &Value,
         running: bool,
         ca_trusted: bool,
         cx: &mut Context<Self>,
@@ -3102,6 +3129,79 @@ impl Desktop {
             label("connections.traffic.guide.step3"),
         )
         .child(certificate);
+        let ca_path = text(status, "caPath");
+        let no_proxy = text(status, "noProxy");
+        let existing_no_proxy = (!no_proxy.is_empty()).then_some(no_proxy);
+        let powershell =
+            goodgood_app::proxy_app::powershell_environment(address, ca_path, existing_no_proxy);
+        let cmd = goodgood_app::proxy_app::cmd_environment(address, ca_path, existing_no_proxy);
+        let powershell_copy = powershell.clone();
+        let cmd_copy = cmd.clone();
+        let copy_powershell = self
+            .btn_small(
+                "traffic-copy-powershell",
+                label("connections.traffic.guide.copyPowerShell"),
+                Some("CopyIcon"),
+                widgets::Tone::Plain,
+            )
+            .inert_dimmed(!running)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(
+                    Action::Copy(powershell_copy.clone(), "connections.copied.env"),
+                    window,
+                    cx,
+                );
+            }));
+        let copy_cmd = self
+            .btn_small(
+                "traffic-copy-cmd",
+                label("connections.traffic.guide.copyCmd"),
+                Some("CopyIcon"),
+                widgets::Tone::Plain,
+            )
+            .inert_dimmed(!running)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(
+                    Action::Copy(cmd_copy.clone(), "connections.copied.env"),
+                    window,
+                    cx,
+                );
+            }));
+        let env_section = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .text_size(theme::font(12.))
+                    .text_color(p.ink)
+                    .child(label("connections.traffic.guide.envTitle")),
+            )
+            .child(
+                div()
+                    .text_size(theme::font(12.))
+                    .text_color(p.muted)
+                    .whitespace_normal()
+                    .child(label("connections.traffic.guide.envHint")),
+            )
+            .child(
+                div()
+                    .font_family(mono.clone())
+                    .text_size(theme::font(11.))
+                    .text_color(p.ink)
+                    .whitespace_normal()
+                    .child(powershell),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(copy_powershell)
+                    .child(copy_cmd),
+            );
         div()
             .flex_shrink_0()
             .flex()
@@ -3167,8 +3267,15 @@ impl Desktop {
                     .text_size(theme::font(11.))
                     .text_color(p.caution)
                     .child(theme::icon("WarningIcon", p.caution).size(px(13.)))
-                    .child(label("connections.traffic.guide.appWarning")),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .whitespace_normal()
+                            .child(label("connections.traffic.guide.appWarning")),
+                    ),
             )
+            .child(env_section)
             .into_any_element()
     }
 

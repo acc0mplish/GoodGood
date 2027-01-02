@@ -2518,9 +2518,11 @@ mod tests {
 
     #[test]
     fn traffic_capture_settings_round_trip_through_exports() {
-        let mut settings = Settings::default();
-        settings.traffic_capture_limit = 1200;
-        settings.traffic_clear_on_start = true;
+        let settings = Settings {
+            traffic_capture_limit: 1200,
+            traffic_clear_on_start: true,
+            ..Settings::default()
+        };
         let bytes = export(
             &settings,
             &Preferences::new(),

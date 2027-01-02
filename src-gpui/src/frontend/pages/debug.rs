@@ -1022,12 +1022,9 @@ impl Desktop {
         if self.traffic_capture_open {
             limits = limits.child(self.traffic_capture_panel(&status, window, cx));
         } else {
-            limits = limits.child(
-                div()
-                    .text_size(theme::font(12.))
-                    .text_color(p.muted)
-                    .child(label("connections.traffic.debug.environment.limitsPlaceholder")),
-            );
+            limits = limits.child(div().text_size(theme::font(12.)).text_color(p.muted).child(
+                label("connections.traffic.debug.environment.limitsPlaceholder"),
+            ));
         }
         let guide = self.traffic_guide.then(|| {
             self.traffic_guide_panel(

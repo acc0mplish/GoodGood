@@ -365,10 +365,9 @@ fn respond(sources: &HostSources, request: &[u8], bridge: user_pipe::Client) -> 
 /// Answers a query that reads captured traffic under the AI access traffic
 /// switch and scope settings. The audit tuple carries the flow and scopes
 /// when the query was a flow read.
-fn traffic_reply(
-    sources: &dyn Sources,
-    query: &Query,
-) -> (Reply, Option<(u64, Option<u64>, Vec<String>)>) {
+type TrafficAudit = Option<(u64, Option<u64>, Vec<String>)>;
+
+fn traffic_reply(sources: &dyn Sources, query: &Query) -> (Reply, TrafficAudit) {
     let policy = traffic_policy();
     if !policy.read {
         return (

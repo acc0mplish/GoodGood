@@ -7585,7 +7585,7 @@ mod tests {
             }) {
                 let status = snapshot.status;
                 assert!(status.last_recorded_at.is_some());
-                assert_eq!(status.paused, false);
+                assert!(!status.paused);
                 break;
             }
             assert!(

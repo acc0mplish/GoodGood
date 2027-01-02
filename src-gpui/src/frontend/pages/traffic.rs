@@ -4,8 +4,8 @@ use super::*;
 use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
-mod scope;
 pub(in crate::frontend) mod capture;
+mod scope;
 pub(in crate::frontend) mod sse;
 pub(in crate::frontend) mod ws;
 

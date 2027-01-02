@@ -192,10 +192,10 @@ impl Desktop {
             );
         }
         for (index, item) in items.iter().enumerate() {
-            let comment = text(&item, "kind") == "comment";
-            let event = text(&item, "event");
-            let data = text(&item, "data");
-            let id = text(&item, "id");
+            let comment = text(item, "kind") == "comment";
+            let event = text(item, "event");
+            let data = text(item, "data");
+            let id = text(item, "id");
             let retry = item["retry"].as_u64();
             let size = item["size"].as_u64().unwrap_or(0);
             let time = sse_clock(item["time"].as_u64().unwrap_or(0));
@@ -233,7 +233,7 @@ impl Desktop {
                     label("connections.traffic.sse.retry")
                 )));
             }
-            let copy_text = sse_copy_text(&item);
+            let copy_text = sse_copy_text(item);
             let mut block = div()
                 .id(("traffic-sse-item", index))
                 .flex()
@@ -271,7 +271,7 @@ impl Desktop {
                         .child(label("connections.traffic.noBody")),
                 );
             } else {
-                let shown = sse_body(&item, self.traffic_pretty && !comment);
+                let shown = sse_body(item, self.traffic_pretty && !comment);
                 let mut body = div()
                     .px_2()
                     .py_1p5()
@@ -282,7 +282,7 @@ impl Desktop {
                     .whitespace_normal()
                     .text_color(if comment { p.muted } else { p.ink })
                     .child(shown);
-                if boolean(&item, "truncated") {
+                if boolean(item, "truncated") {
                     body = body.child(
                         div()
                             .mt_1()

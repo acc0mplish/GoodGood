@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(stats.kept, store.len());
         assert_eq!(stats.total, 10);
         assert!(stats.truncated);
-        assert!(store.frames().len() >= 1);
+        assert!(!store.frames().is_empty());
         assert_eq!(store.frames().last().unwrap().time, 9);
     }
 
@@ -270,7 +270,7 @@ mod tests {
         let mut store = FrameStore::default();
         store.push(frame);
         assert_eq!(store.stats().received_bytes, 200);
-        assert_eq!(store.stats().truncated, true);
+        assert!(store.stats().truncated);
         let serialized = serde_json::to_value(store.frame(0).unwrap()).unwrap();
         assert_eq!(serialized["binary"], true);
         assert!(serialized["hex"].as_str().unwrap().starts_with("000102"));

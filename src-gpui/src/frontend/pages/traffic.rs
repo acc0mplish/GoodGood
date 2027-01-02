@@ -5,6 +5,7 @@ use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
 pub(in crate::frontend) mod sse;
+pub(in crate::frontend) mod ws;
 
 const ROW_HEIGHT: f32 = 30.;
 const HEADER_HEIGHT: f32 = 26.;
@@ -1192,6 +1193,7 @@ impl Desktop {
                 self.traffic_selected = None;
                 self.traffic_detail = None;
                 self.traffic_detail_id = None;
+                self.traffic_ws_anchor = None;
                 self.traffic_request_scroll = ScrollHandle::new();
                 self.traffic_response_scroll = ScrollHandle::new();
             }
@@ -3862,7 +3864,7 @@ impl Desktop {
         let tabs = self.segments("traffic-detail-tabs", choices, cx);
         let content = match active {
             "response" => self.traffic_response_tab(detail, summary, cx),
-            "frames" => self.traffic_frames_tab(frames, cx),
+            "frames" => self.traffic_frames_tab(frames, &detail["frameStats"], cx),
             "sse" => self.traffic_sse_tab(detail, cx),
             _ => self.traffic_request_tab(detail, cx),
         };
@@ -4157,7 +4159,7 @@ impl Desktop {
             );
         }
         if !frames.is_empty() {
-            body = body.child(self.traffic_frames_tab(frames, cx));
+            body = body.child(self.traffic_frames_tab(frames, &detail["frameStats"], cx));
         }
         let is_sse = boolean(summary, "sse");
         if is_sse {
@@ -4394,121 +4396,13 @@ impl Desktop {
         section.into_any_element()
     }
 
-    fn traffic_frames_tab(&self, frames: &[Value], cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette;
-        let mono = theme::mono_font(cx);
-        let copied = frames
-            .iter()
-            .map(|frame| {
-                let sent = text(frame, "direction") == "sent";
-                let kind = text(frame, "kind");
-                let preview = text(frame, "text");
-                let size = frame["size"].as_u64().unwrap_or(0);
-                let mut line = format!(
-                    "{} {} {} {}",
-                    if sent { "→" } else { "←" },
-                    kind,
-                    theme::bytes(size as f64, false),
-                    preview,
-                );
-                if boolean(frame, "truncated") {
-                    line.push('…');
-                }
-                line
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let header = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .font_weight(theme::LABEL_WEIGHT)
-                    .text_color(p.muted)
-                    .child(tr!("connections.traffic.frames", count = frames.len())),
-            )
-            .child(
-                div().ml_auto().child(
-                    self.btn_small(
-                        "traffic-copy-frames",
-                        label("common.edit.copy"),
-                        Some("CopyIcon"),
-                        widgets::Tone::Ghost,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.act(
-                            Action::Copy(copied.clone(), "connections.copied.frames"),
-                            window,
-                            cx,
-                        );
-                    })),
-                ),
-            );
-        let mut section = div().flex().flex_col().gap(px(6.)).child(header);
-        for (index, frame) in frames.iter().enumerate() {
-            let sent = text(frame, "direction") == "sent";
-            let kind = text(frame, "kind").to_owned();
-            let preview = text(frame, "text").to_owned();
-            let size = frame["size"].as_u64().unwrap_or(0);
-            let time = clock(frame["time"].as_u64().unwrap_or(0));
-            let mut block = div()
-                .id(("traffic-frame", index))
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .p_2()
-                .rounded(px(4.))
-                .bg(p.control_face)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .font_family(mono.clone())
-                        .text_size(theme::font(11.))
-                        .child(
-                            div()
-                                .text_color(if sent { p.accent } else { p.network })
-                                .child(if sent { "→" } else { "←" }),
-                        )
-                        .child(
-                            div()
-                                .font_weight(theme::LABEL_WEIGHT)
-                                .text_color(if sent { p.io } else { p.ink })
-                                .child(kind.clone()),
-                        )
-                        .child(div().text_color(p.faint).child(time))
-                        .child(
-                            div()
-                                .ml_auto()
-                                .text_color(p.muted)
-                                .child(theme::bytes(size as f64, false)),
-                        ),
-                );
-            if !preview.is_empty() {
-                let mut shown = preview;
-                if boolean(frame, "truncated") {
-                    shown.push('…');
-                }
-                block = block.child(
-                    div()
-                        .font_family(mono.clone())
-                        .min_w_0()
-                        .whitespace_normal()
-                        .text_color(if sent { p.muted } else { p.ink })
-                        .child(shown),
-                );
-            } else if !matches!(kind.as_str(), "PING" | "PONG" | "CLOSE") {
-                block = block.child(
-                    div()
-                        .text_color(p.faint)
-                        .child(label("connections.traffic.binary")),
-                );
-            }
-            section = section.child(block);
-        }
-        section.into_any_element()
+    fn traffic_frames_tab(
+        &self,
+        frames: &[Value],
+        stats: &Value,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.traffic_ws_frames_view(frames, stats, cx)
     }
 }
 

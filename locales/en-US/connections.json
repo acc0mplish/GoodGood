@@ -109,6 +109,21 @@
     "clear": "Clear history",
     "allMethods": "All",
     "filterError": "Error",
+    "paused": "Paused",
+    "pause": "Pause",
+    "resume": "Resume",
+    "lastRecorded": "Last recorded {time}",
+    "noRecorded": "Not recorded yet",
+    "trimmed": "Older records were trimmed ({dropped} dropped) after reaching the {limit} record limit",
+    "capture": {
+      "title": "Capture settings",
+      "limit": "Records to keep",
+      "limitHint": "100–10,000",
+      "clearOnStart": "Clear previous records when starting the proxy",
+      "apply": "Apply",
+      "close": "Close",
+      "pausedHint": "Clearing while paused empties the current list immediately; new records are not added until you resume."
+    },
     "viewList": "List",
     "viewTree": "Waterfall tree",
     "groupCount": "{count} requests",
@@ -290,7 +305,8 @@
       "baselineVersion": "Unsupported baseline version",
       "baselineTooLarge": "The baseline file is too large",
       "invalidRules": "Rules are not a JSON array",
-      "invalidLimit": "Invalid limit value"
+      "invalidLimit": "Invalid limit value",
+      "invalidCaptureLimit": "Records to keep must be between 100 and 10,000."
     },
     "diagnosis": {
       "title": "Traffic diagnosis",

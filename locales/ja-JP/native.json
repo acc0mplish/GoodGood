@@ -56,6 +56,7 @@
     "pickProgram": "ルールに指定するプログラムを選択してください",
     "exportHar": "トラフィックを HAR として書き出す",
     "saveTrafficBody": "トラフィックの本文を保存",
+    "saveTrafficFrame": "トラフィックのフレームを保存",
     "harFilter": "HTTP アーカイブ",
     "importHar": "トラフィック HAR を読み込む",
     "pickProgramFolder": "プログラムが入っているフォルダーを選択してください",

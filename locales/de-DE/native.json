@@ -57,6 +57,7 @@
     "pickProgram": "Programm für die Regel auswählen",
     "exportHar": "Verkehr als HAR exportieren",
     "saveTrafficBody": "Verkehrsinhalt speichern",
+    "saveTrafficFrame": "Verkehrs-Frame speichern",
     "harFilter": "HTTP-Archiv",
     "importHar": "Traffic-HAR importieren",
     "pickProgramFolder": "Ordner mit Programmen auswählen",

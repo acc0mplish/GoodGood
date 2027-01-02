@@ -109,6 +109,21 @@
     "clear": "Verlauf löschen",
     "allMethods": "Alle",
     "filterError": "Fehler",
+    "paused": "Pausiert",
+    "pause": "Pausieren",
+    "resume": "Fortsetzen",
+    "lastRecorded": "Zuletzt aufgezeichnet {time}",
+    "noRecorded": "Noch nichts aufgezeichnet",
+    "trimmed": "Ältere Einträge wurden bei Erreichen des Limits von {limit} Einträgen verworfen ({dropped} verworfen)",
+    "capture": {
+      "title": "Aufzeichnungseinstellungen",
+      "limit": "Aufzubewahrende Einträge",
+      "limitHint": "100–10.000",
+      "clearOnStart": "Vorherige Einträge beim Starten des Proxys löschen",
+      "apply": "Anwenden",
+      "close": "Schließen",
+      "pausedHint": "Beim Löschen in der Pause wird die aktuelle Liste sofort geleert; neue Einträge werden erst nach dem Fortsetzen hinzugefügt."
+    },
     "viewList": "Liste",
     "viewTree": "Wasserfallbaum",
     "groupCount": "{count} Anfragen",
@@ -290,7 +305,8 @@
       "baselineVersion": "Nicht unterstützte Referenzversion",
       "baselineTooLarge": "Die Referenzdatei ist zu groß",
       "invalidRules": "Regeln sind kein JSON-Array",
-      "invalidLimit": "Ungültiger Grenzwert"
+      "invalidLimit": "Ungültiger Grenzwert",
+      "invalidCaptureLimit": "Aufzubewahrende Einträge müssen zwischen 100 und 10.000 liegen."
     },
     "diagnosis": {
       "title": "Datenverkehr-Diagnose",

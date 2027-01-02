@@ -59,6 +59,7 @@
     "pickProgram": "Выберите программу для правила",
     "exportHar": "Экспортировать трафик в HAR",
     "saveTrafficBody": "Сохранить тело трафика",
+    "saveTrafficFrame": "Сохранить кадр трафика",
     "harFilter": "HTTP-архив",
     "importHar": "Импорт HAR трафика",
     "pickProgramFolder": "Выберите папку с программами",

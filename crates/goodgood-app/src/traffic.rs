@@ -35,6 +35,7 @@ use tokio_rustls::{
 };
 
 mod diagnosis;
+mod frames;
 mod sse;
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
@@ -44,6 +45,7 @@ pub use diagnosis::{
     Timings, TrafficDiagnosis, TrafficRule, Verdict, baseline_from, compare_baseline, diagnose,
     host_health, mask_headers, mask_query, mask_url, parse_rules, route_health,
 };
+pub use frames::{Frame, FrameStats};
 pub use sse::{SseItem, SseView};
 
 /// The longest body preview kept for a request or response.
@@ -52,9 +54,10 @@ const PREVIEW_LIMIT: usize = 64 * 1024;
 const BODY_LIMIT: usize = 32 * 1024 * 1024;
 /// The largest decoded body written to a file.
 const DOWNLOAD_LIMIT: usize = 64 * 1024 * 1024;
-/// The longest WebSocket frame kept, and how many frames one exchange keeps.
+/// The longest WebSocket frame preview kept, and how many frames one exchange
+/// imports from a HAR document.
 const FRAME_LIMIT: usize = 64 * 1024;
-const MAX_FRAMES: usize = 200;
+const MAX_FRAMES: usize = frames::MAX_FRAMES;
 /// The number of exchanges kept in memory; older ones are dropped.
 const MAX_ROWS: usize = 400;
 /// A request or response header block larger than this is refused.
@@ -162,6 +165,8 @@ pub struct Summary {
     pub request_size: usize,
     pub response_size: usize,
     pub frames: usize,
+    /// Frames seen in both directions, including dropped ones.
+    pub frame_total: u64,
     /// Whether the response is a `text/event-stream` stream.
     pub sse: bool,
     /// Data events seen in an SSE stream, including dropped items.
@@ -187,22 +192,13 @@ pub struct PayloadView {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Frame {
-    pub time: u64,
-    pub direction: String,
-    pub kind: String,
-    pub text: String,
-    pub size: usize,
-    pub truncated: bool,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Detail {
     pub summary: Summary,
     pub request: PayloadView,
     pub response: PayloadView,
     pub frames: Vec<Frame>,
+    /// Direction counts and truncation state for the WebSocket frames.
+    pub frame_stats: FrameStats,
     /// Parsed server-sent events when the response is `text/event-stream`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sse: Option<SseView>,
@@ -320,7 +316,7 @@ struct Exchange {
     certificate_expires_at: Option<u64>,
     request: Payload,
     response: Payload,
-    frames: Vec<Frame>,
+    frames: frames::FrameStore,
     sse: Option<sse::SseStream>,
 }
 
@@ -346,6 +342,7 @@ impl Exchange {
             request_size: self.request.size,
             response_size: self.response.size,
             frames: self.frames.len(),
+            frame_total: self.frames.stats().total,
             sse: self.is_sse(),
             sse_events: self.sse.as_ref().map_or(0, sse::SseStream::events),
             sse_comments: self.sse.as_ref().map_or(0, sse::SseStream::comments),
@@ -367,7 +364,8 @@ impl Exchange {
             summary: self.summary(),
             request: self.request.view(),
             response: self.response.view(),
-            frames: self.frames.clone(),
+            frames: self.frames.frames().to_vec(),
+            frame_stats: self.frames.stats(),
             sse: self.sse.as_ref().map(sse::SseStream::view),
         }
     }
@@ -879,6 +877,31 @@ impl Traffic {
         Ok(BodyFile { bytes, filename })
     }
 
+    /// One WebSocket frame as a file: binary frames keep their preview bytes,
+    /// text frames are UTF-8 encoded.
+    pub fn frame_file(&self, id: u64, index: usize) -> Result<BodyFile, &'static str> {
+        let history = self.inner.history.lock().unwrap();
+        let at = history.rows.partition_point(|row| row.id < id);
+        let row = history
+            .rows
+            .get(at)
+            .filter(|row| row.id == id)
+            .ok_or("notFound")?;
+        let frame = row.frames.frame(index).ok_or("notFound")?;
+        let (bytes, extension) = if frame.binary || frame.kind.eq_ignore_ascii_case("BINARY") {
+            (frame.bytes.clone(), "bin")
+        } else {
+            (frame.text.as_bytes().to_vec(), "txt")
+        };
+        if bytes.is_empty() {
+            return Err("emptyBody");
+        }
+        Ok(BodyFile {
+            bytes,
+            filename: format!("frame-{index}.{extension}"),
+        })
+    }
+
     /// The captured history as a HAR 1.2 document, oldest first.
     pub fn har(&self) -> serde_json::Value {
         self.har_with(false)
@@ -989,7 +1012,7 @@ impl Traffic {
                     certificate_expires_at: None,
                     request,
                     response: payload,
-                    frames: Vec::new(),
+                    frames: frames::FrameStore::default(),
                     sse: None,
                 }
             }
@@ -1016,7 +1039,7 @@ impl Traffic {
                     certificate_expires_at: None,
                     request,
                     response: Payload::default(),
-                    frames: Vec::new(),
+                    frames: frames::FrameStore::default(),
                     sse: None,
                 }
             }
@@ -1136,7 +1159,7 @@ impl Inner {
                 ..Payload::default()
             },
             response: Payload::default(),
-            frames: Vec::new(),
+            frames: frames::FrameStore::default(),
             sse: None,
         });
         while history.rows.len() > MAX_ROWS {
@@ -1795,7 +1818,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
     let response_size = declared_size
         .max(response_bytes.len())
         .max(response_body_size);
-    let mut frames = Vec::new();
+    let mut frames = frames::FrameStore::default();
     if let Some(messages) = entry
         .get("_webSocketMessages")
         .and_then(serde_json::Value::as_array)
@@ -1818,24 +1841,30 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
             } else {
                 text
             };
-            frames.push(Frame {
-                time: message
-                    .get("time")
-                    .and_then(serde_json::Value::as_f64)
-                    .map(|value| value.max(0.) as u64)
-                    .unwrap_or(0),
-                direction: if message.get("type").and_then(serde_json::Value::as_str)
-                    == Some("send")
-                {
-                    "sent".into()
+            let time = message
+                .get("time")
+                .and_then(serde_json::Value::as_f64)
+                .map(|value| value.max(0.) as u64)
+                .unwrap_or(0);
+            let direction =
+                if message.get("type").and_then(serde_json::Value::as_str) == Some("send") {
+                    "sent"
                 } else {
-                    "received".into()
-                },
-                kind,
-                text: shown,
-                size,
-                truncated,
-            });
+                    "received"
+                };
+            let frame = if kind.eq_ignore_ascii_case("BINARY") {
+                Frame::binary(
+                    time,
+                    direction,
+                    &kind,
+                    shown.as_bytes().to_vec(),
+                    size,
+                    truncated,
+                )
+            } else {
+                Frame::text(time, direction, &kind, shown, size, truncated)
+            };
+            frames.push(frame);
         }
     }
     let websocket = !frames.is_empty() || matches!(parsed.scheme(), "ws" | "wss");
@@ -2352,7 +2381,7 @@ fn har_entry(row: &Exchange, redact: bool) -> serde_json::Value {
                     "type": if frame.direction == "sent" { "send" } else { "receive" },
                     "time": frame.time as f64,
                     "opcode": frame.kind,
-                    "data": frame.text,
+                    "data": if frame.binary { frame.hex.clone() } else { frame.text.clone() },
                 })
             })
             .collect();
@@ -3901,11 +3930,7 @@ where
             .await
             .map_err(|_| "websocketRelayFailed")?;
         parser.feed(&buf[..n], |frame| {
-            let _ = inner.row_mut(id, |row| {
-                if row.frames.len() < MAX_FRAMES {
-                    row.frames.push(frame);
-                }
-            });
+            let _ = inner.row_mut(id, |row| row.frames.push(frame));
         });
     }
 }
@@ -4078,17 +4103,27 @@ impl WsParser {
                 frag_data.extend_from_slice(&preview[..take]);
             }
             let total = total_size.saturating_add(length);
-            let mut frame = Frame {
-                time,
-                direction: self.direction.into(),
-                kind: frag_kind.clone(),
-                text: String::new(),
-                size: usize::try_from(total).unwrap_or(usize::MAX),
-                truncated: total > FRAME_LIMIT as u64,
+            let truncated = total > FRAME_LIMIT as u64;
+            let total_size = usize::try_from(total).unwrap_or(usize::MAX);
+            let frame = if frag_kind == "TEXT" {
+                Frame::text(
+                    time,
+                    self.direction,
+                    &frag_kind,
+                    String::from_utf8_lossy(&frag_data).into_owned(),
+                    total_size,
+                    truncated,
+                )
+            } else {
+                Frame::binary(
+                    time,
+                    self.direction,
+                    &frag_kind,
+                    frag_data.clone(),
+                    total_size,
+                    truncated,
+                )
             };
-            if frag_kind == "TEXT" {
-                frame.text = String::from_utf8_lossy(&frag_data).into_owned();
-            }
             if !header.fin {
                 self.fragmented = Some((frag_kind, frag_data, total));
             }
@@ -4105,19 +4140,20 @@ impl WsParser {
                 self.fragmented = Some((kind.to_owned(), preview, length));
                 return;
             }
-            let text = if header.opcode == 0x1 {
-                String::from_utf8_lossy(&preview).into_owned()
+            let truncated = length > FRAME_LIMIT as u64;
+            let frame = if header.opcode == 0x1 {
+                Frame::text(
+                    time,
+                    self.direction,
+                    kind,
+                    String::from_utf8_lossy(&preview).into_owned(),
+                    size,
+                    truncated,
+                )
             } else {
-                String::new()
+                Frame::binary(time, self.direction, kind, preview, size, truncated)
             };
-            emit(Frame {
-                time,
-                direction: self.direction.into(),
-                kind: kind.into(),
-                text,
-                size,
-                truncated: length > FRAME_LIMIT as u64,
-            });
+            emit(frame);
             return;
         }
         let kind = match header.opcode {
@@ -4139,14 +4175,7 @@ impl WsParser {
             "PING" | "PONG" => String::new(),
             _ => String::new(),
         };
-        emit(Frame {
-            time,
-            direction: self.direction.into(),
-            kind: kind.into(),
-            text,
-            size,
-            truncated: false,
-        });
+        emit(Frame::text(time, self.direction, kind, text, size, false));
     }
 }
 
@@ -4684,14 +4713,18 @@ mod tests {
                 complete: true,
                 ended: true,
             },
-            frames: vec![Frame {
-                time: 1_700_000_000_000,
-                direction: "sent".into(),
-                kind: "TEXT".into(),
-                text: "hi".into(),
-                size: 2,
-                truncated: false,
-            }],
+            frames: {
+                let mut frames = frames::FrameStore::default();
+                frames.push(Frame::text(
+                    1_700_000_000_000,
+                    "sent",
+                    "TEXT",
+                    "hi".into(),
+                    2,
+                    false,
+                ));
+                frames
+            },
             sse: None,
         };
         let value = har_entry(&row, false);
@@ -5244,6 +5277,100 @@ mod tests {
             assert!(
                 Instant::now() < deadline,
                 "WebSocket frames were not captured"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn websocket_binary_frames_are_relayed_unchanged_and_previewed_as_hex() {
+        let dir = temp_dir("ws-binary");
+        let traffic = Traffic::new(&dir);
+        let status = traffic.start(0).expect("proxy starts");
+        let port = status.port;
+        let payload = vec![0x00u8, 0x01, 0xff, b'a'];
+        let frame_bytes = unmasked_frame(true, 0x2, &payload);
+        let expected = frame_bytes.clone();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let received = runtime.block_on(async move {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let origin_port = listener.local_addr().unwrap().port();
+            let origin = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                loop {
+                    stream.read_exact(&mut byte).await.unwrap();
+                    head.push(byte[0]);
+                    if head.ends_with(b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let response = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: test\r\n\r\n";
+                stream.write_all(response).await.unwrap();
+                stream.write_all(&frame_bytes).await.unwrap();
+                stream.shutdown().await.unwrap();
+            });
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            let request = format!(
+                "GET http://127.0.0.1:{origin_port}/ws HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            );
+            client.write_all(request.as_bytes()).await.unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                client.read_exact(&mut byte).await.unwrap();
+                head.push(byte[0]);
+                if head.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            assert!(head.starts_with(b"HTTP/1.1 101"));
+            client.shutdown().await.unwrap();
+            let mut received = Vec::new();
+            client.read_to_end(&mut received).await.unwrap();
+            origin.await.unwrap();
+            received
+        });
+        assert_eq!(received, expected);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let snapshot = traffic.snapshot(0);
+            if snapshot.rows.as_ref().is_some_and(|rows| {
+                rows.first()
+                    .is_some_and(|row| row.finished && row.websocket && row.frame_total == 1)
+            }) {
+                let id = snapshot.rows.unwrap()[0].id;
+                let detail = traffic.detail(id).unwrap();
+                assert_eq!(detail.frames.len(), 1);
+                let frame = &detail.frames[0];
+                assert_eq!(frame.direction, "received");
+                assert_eq!(frame.kind, "BINARY");
+                assert!(frame.binary);
+                assert!(frame.text.is_empty());
+                assert_eq!(frame.hex, "0001ff61");
+                assert_eq!(frame.size, payload.len());
+                assert!(!frame.truncated);
+                assert_eq!(frame.bytes, payload);
+                let stats = &detail.frame_stats;
+                assert_eq!(stats.total, 1);
+                assert_eq!(stats.received, 1);
+                assert_eq!(stats.received_bytes, payload.len() as u64);
+                assert_eq!(stats.sent, 0);
+                assert!(!stats.truncated);
+                let file = traffic.frame_file(id, 0).unwrap();
+                assert_eq!(file.bytes, payload);
+                assert_eq!(file.filename, "frame-0.bin");
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "binary WebSocket frame was not captured"
             );
             std::thread::sleep(Duration::from_millis(10));
         }

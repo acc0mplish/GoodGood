@@ -57,6 +57,7 @@
     "pickProgram": "Choose a program for the rule",
     "exportHar": "Export traffic as HAR",
     "saveTrafficBody": "Save traffic body",
+    "saveTrafficFrame": "Save traffic frame",
     "harFilter": "HTTP Archive",
     "importHar": "Import traffic HAR",
     "pickProgramFolder": "Choose a folder that contains programs",

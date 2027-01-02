@@ -109,6 +109,21 @@
     "clear": "기록 지우기",
     "allMethods": "모두",
     "filterError": "오류",
+    "paused": "일시정지 중",
+    "pause": "일시정지",
+    "resume": "재개",
+    "lastRecorded": "마지막 기록 {time}",
+    "noRecorded": "마지막 기록 없음",
+    "trimmed": "보관 한도 {limit}건을 넘어 오래된 기록 {dropped}건이 정리되었습니다",
+    "capture": {
+      "title": "캡처 설정",
+      "limit": "보관 흐름 수",
+      "limitHint": "100–10,000건",
+      "clearOnStart": "프록시를 시작할 때 이전 기록 지우기",
+      "apply": "적용",
+      "close": "닫기",
+      "pausedHint": "일시정지 중에 기록 지우기를 누르면 현재 목록을 즉시 비우고, 재개할 때까지 새 기록은 추가하지 않습니다."
+    },
     "viewList": "목록",
     "viewTree": "워터폴 트리",
     "groupCount": "{count}개",
@@ -290,7 +305,8 @@
       "baselineVersion": "지원하지 않는 기준선 버전입니다",
       "baselineTooLarge": "기준선 파일이 너무 큽니다",
       "invalidRules": "규칙이 올바른 JSON 배열이 아닙니다",
-      "invalidLimit": "허용 기준 값이 올바르지 않습니다"
+      "invalidLimit": "허용 기준 값이 올바르지 않습니다",
+      "invalidCaptureLimit": "보관 흐름 수는 100–10,000 사이여야 합니다."
     },
     "diagnosis": {
       "title": "트래픽 진단",

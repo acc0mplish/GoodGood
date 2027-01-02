@@ -109,6 +109,21 @@
     "clear": "履歴を消去",
     "allMethods": "すべて",
     "filterError": "エラー",
+    "paused": "一時停止中",
+    "pause": "一時停止",
+    "resume": "再開",
+    "lastRecorded": "最後の記録 {time}",
+    "noRecorded": "まだ記録がありません",
+    "trimmed": "保持上限 {limit} 件を超えたため古い記録 {dropped} 件を整理しました",
+    "capture": {
+      "title": "キャプチャ設定",
+      "limit": "保持する記録数",
+      "limitHint": "100–10,000 件",
+      "clearOnStart": "プロキシ開始時に以前の記録を消去する",
+      "apply": "適用",
+      "close": "閉じる",
+      "pausedHint": "一時停止中に記録を消去すると現在の一覧がすぐに空になり、再開するまで新しい記録は追加されません。"
+    },
     "viewList": "リスト",
     "viewTree": "ウォーターフォールツリー",
     "groupCount": "{count} 件",
@@ -290,7 +305,8 @@
       "baselineVersion": "未対応の基準バージョンです",
       "baselineTooLarge": "基準ファイルが大きすぎます",
       "invalidRules": "ルールが JSON 配列ではありません",
-      "invalidLimit": "許容基準の値が不正です"
+      "invalidLimit": "許容基準の値が不正です",
+      "invalidCaptureLimit": "保持する記録数は 100–10,000 の範囲で指定してください。"
     },
     "diagnosis": {
       "title": "トラフィック診断",

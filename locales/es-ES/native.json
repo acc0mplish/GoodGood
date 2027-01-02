@@ -58,6 +58,7 @@
     "pickProgram": "Elija un programa para la regla",
     "exportHar": "Exportar tráfico como HAR",
     "saveTrafficBody": "Guardar cuerpo del tráfico",
+    "saveTrafficFrame": "Guardar fotograma del tráfico",
     "harFilter": "Archivo HTTP",
     "importHar": "Importar HAR de tráfico",
     "pickProgramFolder": "Elija una carpeta que contenga programas",

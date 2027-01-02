@@ -4291,6 +4291,27 @@ pub fn save_traffic_body(
     Ok(true)
 }
 
+/// Writes one captured WebSocket frame to a file chosen with the native save
+/// dialog. Returns `Ok(false)` when the dialog was cancelled.
+pub fn save_traffic_frame(
+    state: State<'_, AppState>,
+    id: u64,
+    index: usize,
+) -> Result<bool, String> {
+    let file = state.traffic.frame_file(id, index).map_err(str::to_owned)?;
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.saveTrafficFrame"))
+        .set_file_name(&file.filename)
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    let bytes = file.bytes.len();
+    std::fs::write(&path, file.bytes).map_err(|_| "bodyWriteFailed".to_owned())?;
+    log::info!("traffic frame saved; index={index}; bytes={bytes}");
+    Ok(true)
+}
+
 /// Opens a separate Chrome window whose HTTP and HTTPS proxy is the running
 /// capture proxy. It uses a profile of its own so the user's browser settings
 /// and proxy are untouched.

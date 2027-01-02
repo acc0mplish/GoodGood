@@ -518,6 +518,10 @@ struct Desktop {
     traffic_status_class: String,
     /// Traffic kind filter: empty for every row, `sse` or `websocket`.
     traffic_kind: String,
+    /// WebSocket frame list direction filter: empty, `sent` or `received`.
+    traffic_ws_direction: String,
+    /// Oldest absolute frame ordinal kept visible in the frame list.
+    traffic_ws_anchor: Option<u64>,
     /// Latest traffic diagnosis document: findings, host health and coverage.
     traffic_diagnosis: Value,
     /// The diagnosis panel is expanded.
@@ -844,6 +848,8 @@ impl Desktop {
             traffic_method: String::new(),
             traffic_status_class: String::new(),
             traffic_kind: String::new(),
+            traffic_ws_direction: String::new(),
+            traffic_ws_anchor: None,
             traffic_diagnosis: Value::Null,
             traffic_diagnosis_open: prefs.get("trafficDiagnosis", true),
             traffic_known_open: false,

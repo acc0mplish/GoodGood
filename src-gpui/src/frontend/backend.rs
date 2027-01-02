@@ -392,6 +392,26 @@ impl Desktop {
                     }
                     self.traffic_detail = Some(value);
                     self.traffic_detail_id = id;
+                    if self.traffic_ws_anchor.is_none()
+                        && let Some(frames) = self.traffic_detail.as_ref().and_then(|detail| {
+                            detail["frames"]
+                                .as_array()
+                                .filter(|frames| !frames.is_empty())
+                        })
+                    {
+                        let dropped = self
+                            .traffic_detail
+                            .as_ref()
+                            .and_then(|detail| detail["frameStats"]["dropped"].as_u64())
+                            .unwrap_or(0);
+                        let direction = self.traffic_ws_direction.clone();
+                        self.traffic_ws_anchor = Some(super::pages::traffic::ws::latest_anchor(
+                            frames,
+                            dropped,
+                            &direction,
+                            super::pages::traffic::ws::PAGE_SIZE,
+                        ));
+                    }
                 }
             }
             cx.notify();
@@ -574,7 +594,7 @@ impl Desktop {
             cx.notify();
             return;
         }
-        if pending.command == "save_traffic_body" {
+        if pending.command == "save_traffic_body" || pending.command == "save_traffic_frame" {
             match result {
                 Ok(value) if value.as_bool() == Some(true) => {
                     self.traffic_error = None;
@@ -605,6 +625,7 @@ impl Desktop {
                         self.traffic_compare = None;
                         self.traffic_diff = None;
                         self.traffic_collapsed.clear();
+                        self.traffic_ws_anchor = None;
                         self.traffic_scroll = UniformListScrollHandle::new();
                         self.notify_toast(
                             widgets::ToastKind::Success,
@@ -712,6 +733,7 @@ impl Desktop {
                         self.traffic_request_scroll = ScrollHandle::new();
                         self.traffic_response_scroll = ScrollHandle::new();
                         self.traffic_collapsed.clear();
+                        self.traffic_ws_anchor = None;
                         self.traffic_revision = value["revision"].as_u64().unwrap_or(0);
                     }
                     let started_port = (pending.command == "start_traffic")
@@ -2414,6 +2436,73 @@ impl Desktop {
                         cx,
                     );
                 }
+                "wsDirection" => {
+                    self.traffic_ws_direction = super::pages::traffic::ws::normalize_direction(
+                        value.as_str().unwrap_or_default(),
+                    )
+                    .to_owned();
+                    self.traffic_ws_anchor = self.traffic_detail.as_ref().and_then(|detail| {
+                        let frames = detail["frames"]
+                            .as_array()
+                            .filter(|frames| !frames.is_empty())?;
+                        let dropped = detail["frameStats"]["dropped"].as_u64().unwrap_or(0);
+                        Some(super::pages::traffic::ws::latest_anchor(
+                            frames,
+                            dropped,
+                            &self.traffic_ws_direction,
+                            super::pages::traffic::ws::PAGE_SIZE,
+                        ))
+                    });
+                }
+                "wsMore" => {
+                    let Some(detail) = self.traffic_detail.as_ref() else {
+                        return;
+                    };
+                    let frames = detail["frames"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    let dropped = detail["frameStats"]["dropped"].as_u64().unwrap_or(0);
+                    let direction = self.traffic_ws_direction.clone();
+                    let current = self.traffic_ws_anchor.unwrap_or_else(|| {
+                        super::pages::traffic::ws::latest_anchor(
+                            frames,
+                            dropped,
+                            &direction,
+                            super::pages::traffic::ws::PAGE_SIZE,
+                        )
+                    });
+                    if let Some(earlier) = super::pages::traffic::ws::earlier_anchor(
+                        frames,
+                        dropped,
+                        &direction,
+                        current,
+                        super::pages::traffic::ws::PAGE_SIZE,
+                    ) {
+                        self.traffic_ws_anchor = Some(earlier);
+                    }
+                }
+                "saveFrame" => {
+                    let Some(id) = self
+                        .traffic_detail
+                        .as_ref()
+                        .and_then(|detail| detail["summary"]["id"].as_u64())
+                        .or(self.traffic_selected)
+                    else {
+                        return;
+                    };
+                    let Some(index) = value["index"].as_u64() else {
+                        return;
+                    };
+                    self.traffic_error = None;
+                    self.request(
+                        "save_traffic_frame",
+                        json!({"id": id, "index": index}),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
                 "browser" => {
                     if !boolean(&self.traffic_status, "running") || self.traffic_busy {
                         return;
@@ -2480,6 +2569,8 @@ impl Desktop {
                     if self.traffic_tab == "sse" {
                         self.traffic_tab = "request".into();
                     }
+                    self.traffic_ws_direction.clear();
+                    self.traffic_ws_anchor = None;
                     self.traffic_detail_id = None;
                     self.traffic_detail_loading = true;
                     self.traffic_diff = None;

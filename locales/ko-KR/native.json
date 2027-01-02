@@ -54,6 +54,7 @@
     "pickProgram": "규칙에 지정할 프로그램 선택",
     "exportHar": "트래픽 HAR 내보내기",
     "saveTrafficBody": "트래픽 본문 저장",
+    "saveTrafficFrame": "트래픽 프레임 저장",
     "harFilter": "HTTP Archive",
     "importHar": "트래픽 HAR 가져오기",
     "pickProgramFolder": "프로그램이 들어 있는 폴더 선택",

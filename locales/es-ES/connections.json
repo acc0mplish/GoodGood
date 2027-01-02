@@ -109,6 +109,21 @@
     "clear": "Borrar historial",
     "allMethods": "Todos",
     "filterError": "Error",
+    "paused": "En pausa",
+    "pause": "Pausar",
+    "resume": "Reanudar",
+    "lastRecorded": "Último registro {time}",
+    "noRecorded": "Sin registros aún",
+    "trimmed": "Se eliminaron registros antiguos ({dropped}) al alcanzar el límite de {limit} registros",
+    "capture": {
+      "title": "Ajustes de captura",
+      "limit": "Registros a conservar",
+      "limitHint": "100–10,000",
+      "clearOnStart": "Borrar registros anteriores al iniciar el proxy",
+      "apply": "Aplicar",
+      "close": "Cerrar",
+      "pausedHint": "Borrar durante la pausa vacía la lista actual de inmediato; no se añaden registros nuevos hasta reanudar."
+    },
     "viewList": "Lista",
     "viewTree": "Árbol de cascada",
     "groupCount": "{count} solicitudes",
@@ -290,7 +305,8 @@
       "baselineVersion": "Versión de línea base no admitida",
       "baselineTooLarge": "El archivo de línea base es demasiado grande",
       "invalidRules": "Las reglas no son una matriz JSON",
-      "invalidLimit": "Valor de límite no válido"
+      "invalidLimit": "Valor de límite no válido",
+      "invalidCaptureLimit": "Los registros a conservar deben estar entre 100 y 10,000."
     },
     "diagnosis": {
       "title": "Diagnóstico de tráfico",

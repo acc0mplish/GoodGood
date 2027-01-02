@@ -21,6 +21,7 @@
     "ok": "Erfolgreich",
     "refused": "Abgelehnt",
     "entry": "{time} · {client} · {tool} · {result}",
+    "scopes": "Bereiche {scopes}",
     "note": "Nur Werkzeugname und Ergebnis werden gespeichert; Argumente und Antworten nicht."
   },
   "setup": {
@@ -78,6 +79,24 @@
     "expired": "Die Zeit ist abgelaufen, daher wurde die Aktion abgelehnt.",
     "expiredAccept": "Der Vorschlag war bereits abgelaufen, daher wurde nichts ausgeführt.",
     "notifyBody": "{name}: {action}"
+  },
+  "traffic": {
+    "title": "Lesen erfassten Verkehrs erlauben",
+    "desc": "Erlaubt KI-Clients, Metadaten und Pfade der vom lokalen Proxy erfassten Flüsse zu lesen. Nur die unten gewählten Bereiche werden zurückgegeben; sensible Kopfzeilen-, Abfrage- und Textkörperwerte werden standardmäßig maskiert.",
+    "scopesTitle": "Standard-Lesebereiche",
+    "scopesDesc": "Nennt der KI-Client keine Bereiche, werden diese zurückgegeben. Anforderungen für hier deaktivierte Bereiche werden abgelehnt.",
+    "scope": {
+      "metadata": "Metadaten",
+      "pathQuery": "Pfad und Abfrage",
+      "headers": "Kopfzeilen",
+      "requestBody": "Anfragekörper",
+      "responseBody": "Antwortkörper",
+      "sse": "SSE-Ereignisse",
+      "wsFrames": "WebSocket-Frames"
+    },
+    "goToFlow": "Zum Fluss",
+    "flowMissing": "Der Fluss ist nicht mehr vorhanden oder die Erfassungssitzung hat gewechselt.",
+    "aiRead": "KI gelesen: {scopes} · {time}"
   },
   "offHint": "Wenn aktiviert, werden Zugriffsstatus, Aktionsoptionen und Client-Einrichtung angezeigt.",
   "copyFailed": "Kopieren fehlgeschlagen.",

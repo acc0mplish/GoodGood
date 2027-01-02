@@ -27,6 +27,7 @@ use goodgood_app::automation::protocol::{
     ProposalCreated, ProposalState, ProposalStatus, Query, RecentAccess, Refusal, Reply, Request,
     TargetIdentity,
 };
+use goodgood_app::traffic::ai::{DEFAULT_SCOPES, FlowRequest, TrafficScope};
 use goodgood_core::Snapshot;
 use goodgood_core::actions::{
     self as core_actions, ActionError, AffinityMask, Priority as CorePriority,
@@ -47,7 +48,62 @@ const ACTION_POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// How long past the proposal's TTL the bridge waits for one last answer.
 const ACTION_WAIT_GRACE: Duration = Duration::from_secs(2);
 /// How many recent queries the settings page lists.
-const RECENT_ACCESS_LIMIT: usize = 8;
+const RECENT_ACCESS_LIMIT: usize = 20;
+
+/// Which traffic scopes AI clients may read and which they get by default.
+#[derive(Clone)]
+struct TrafficPolicy {
+    read: bool,
+    scopes: Vec<String>,
+}
+
+static TRAFFIC_POLICY: Mutex<TrafficPolicy> = Mutex::new(TrafficPolicy {
+    read: true,
+    scopes: Vec::new(),
+});
+
+fn normalized_traffic_scopes(scopes: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for scope in scopes {
+        let Some(scope) = TrafficScope::from_key(scope.trim()) else {
+            continue;
+        };
+        let key = scope.key().to_owned();
+        if !out.contains(&key) {
+            out.push(key);
+        }
+    }
+    if out.is_empty() {
+        out = DEFAULT_SCOPES
+            .iter()
+            .map(|scope| scope.key().to_owned())
+            .collect();
+    }
+    out
+}
+
+/// Applies the AI access switch for captured traffic and the scopes enabled
+/// in the settings page. An empty scope list falls back to metadata and path.
+pub(crate) fn set_traffic_access(read: bool, scopes: Vec<String>) {
+    let scopes = normalized_traffic_scopes(scopes);
+    *TRAFFIC_POLICY
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = TrafficPolicy { read, scopes };
+}
+
+fn traffic_policy() -> TrafficPolicy {
+    let policy = TRAFFIC_POLICY
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    TrafficPolicy {
+        read: policy.read,
+        scopes: if policy.scopes.is_empty() {
+            normalized_traffic_scopes(Vec::new())
+        } else {
+            policy.scopes.clone()
+        },
+    }
+}
 
 struct Server {
     stopper: user_pipe::Stopper,
@@ -253,6 +309,7 @@ fn respond(sources: &HostSources, request: &[u8], bridge: user_pipe::Client) -> 
         Err(reply) => reply,
         Ok(request) => {
             let now = now_ms();
+            let mut audit = None;
             let reply = match &request.query {
                 Query::ProposeAction {
                     pid,
@@ -260,6 +317,11 @@ fn respond(sources: &HostSources, request: &[u8], bridge: user_pipe::Client) -> 
                     reason,
                 } => propose(sources, *pid, action, reason, bridge, now),
                 Query::ActionStatus { id } => action_status(id, now),
+                query if query.reads_traffic() => {
+                    let (reply, read) = traffic_reply(sources, query);
+                    audit = read;
+                    reply
+                }
                 query => match answers::answer(query, sources) {
                     Ok(answer) => Reply::Answer(answer),
                     Err((reason, message)) => Reply::refused(reason, message),
@@ -268,6 +330,10 @@ fn respond(sources: &HostSources, request: &[u8], bridge: user_pipe::Client) -> 
             let client = sources.client(bridge);
             let ok = matches!(&reply, Reply::Answer(_));
             let tool = request.query.tool_name();
+            let (flow_id, flow_time, scopes) = match audit {
+                Some((flow_id, flow_time, scopes)) => (Some(flow_id), flow_time, scopes),
+                None => (None, None, Vec::new()),
+            };
             {
                 let mut state = state();
                 state.last = Some(LastAccess {
@@ -282,6 +348,9 @@ fn respond(sources: &HostSources, request: &[u8], bridge: user_pipe::Client) -> 
                             client,
                             tool: tool.to_owned(),
                             ok,
+                            flow_id,
+                            flow_time,
+                            scopes,
                         },
                     );
                     state.recent.truncate(RECENT_ACCESS_LIMIT);
@@ -291,6 +360,83 @@ fn respond(sources: &HostSources, request: &[u8], bridge: user_pipe::Client) -> 
         }
     };
     encode_reply(reply)
+}
+
+/// Answers a query that reads captured traffic under the AI access traffic
+/// switch and scope settings. The audit tuple carries the flow and scopes
+/// when the query was a flow read.
+fn traffic_reply(
+    sources: &dyn Sources,
+    query: &Query,
+) -> (Reply, Option<(u64, Option<u64>, Vec<String>)>) {
+    let policy = traffic_policy();
+    if !policy.read {
+        return (
+            Reply::refused(
+                Refusal::Unavailable,
+                "Captured traffic reading is turned off in GoodGood's AI access settings.",
+            ),
+            None,
+        );
+    }
+    let Query::TrafficFlow {
+        id,
+        scopes,
+        include_sensitive,
+        offset,
+        limit,
+        max_chars,
+    } = query
+    else {
+        let reply = match answers::answer(query, sources) {
+            Ok(answer) => Reply::Answer(answer),
+            Err((reason, message)) => Reply::refused(reason, message),
+        };
+        return (reply, None);
+    };
+    let effective: Vec<String> = if scopes.is_empty() {
+        policy.scopes.clone()
+    } else {
+        scopes.iter().map(|scope| scope.key().to_owned()).collect()
+    };
+    let disabled: Vec<&str> = effective
+        .iter()
+        .filter(|scope| !policy.scopes.contains(scope))
+        .map(String::as_str)
+        .collect();
+    if !disabled.is_empty() {
+        return (
+            Reply::refused(
+                Refusal::Invalid,
+                format!(
+                    "These traffic scopes are not enabled in GoodGood's AI access settings: {}.",
+                    disabled.join(", ")
+                ),
+            ),
+            Some((*id, None, effective)),
+        );
+    }
+    let resolved: Vec<TrafficScope> = effective
+        .iter()
+        .filter_map(|scope| TrafficScope::from_key(scope))
+        .collect();
+    match sources.traffic_flow(
+        *id,
+        &resolved,
+        *include_sensitive,
+        *offset,
+        *limit,
+        *max_chars,
+    ) {
+        Ok(answer) => {
+            let flow_time = answer["time"].as_u64();
+            (Reply::Answer(answer), Some((*id, flow_time, effective)))
+        }
+        Err((reason, message)) => (
+            Reply::refused(reason, message),
+            Some((*id, None, effective)),
+        ),
+    }
 }
 
 fn refusal(rejected: Rejected) -> Reply {
@@ -514,6 +660,49 @@ impl Sources for HostSources {
 
     fn folders(&self) -> &[(String, &'static str)] {
         &self.folders
+    }
+
+    fn traffic_flow(
+        &self,
+        id: u64,
+        scopes: &[TrafficScope],
+        include_sensitive: bool,
+        offset: usize,
+        limit: usize,
+        max_chars: usize,
+    ) -> Result<Value, answers::Refused> {
+        let state = self.host.try_state::<crate::AppState>().ok_or_else(|| {
+            (
+                Refusal::Unavailable,
+                "The traffic capture is not available.".to_owned(),
+            )
+        })?;
+        let request = FlowRequest {
+            scopes: scopes.to_vec(),
+            include_sensitive,
+            offset,
+            limit,
+            max_chars,
+        };
+        let value = state
+            .traffic
+            .ai_flow(id, &request)
+            .map_err(|code| match code {
+                "notFound" => (
+                    Refusal::Invalid,
+                    "No captured flow with that id is in memory; it may have been dropped or the capture cleared."
+                        .to_owned(),
+                ),
+                _ => (
+                    Refusal::Invalid,
+                    "The captured flow could not be read.".to_owned(),
+                ),
+            })?;
+        let keys: Vec<String> = scopes.iter().map(|scope| scope.key().to_owned()).collect();
+        state
+            .traffic
+            .record_ai_read(id, &keys, self.now().max(0) as u64);
+        Ok(value)
     }
 }
 
@@ -1083,6 +1272,7 @@ mod tests {
         let mut policy = ACTION_POLICY.lock().unwrap_or_else(|e| e.into_inner());
         policy.switches = Switches::default();
         policy.protected.clear();
+        set_traffic_access(true, Vec::new());
         *PROPOSALS.lock().unwrap_or_else(|e| e.into_inner()) = ProposalStore::new();
     }
 
@@ -1334,7 +1524,7 @@ mod tests {
         assert_eq!(lines.len(), 4);
         assert_eq!(lines[0]["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(lines[0]["result"]["serverInfo"]["name"], "goodgood");
-        assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 15);
+        assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 16);
         assert_eq!(lines[2]["result"]["isError"], false);
         let text = lines[2]["result"]["content"][0]["text"].as_str().unwrap();
         let overview: Value = serde_json::from_str(text).unwrap();
@@ -2040,5 +2230,123 @@ mod tests {
         }
         assert!(action_error_text(&ActionError::NotFound).contains("exited"));
         assert!(action_error_text(&ActionError::Unsupported).contains("affinity"));
+    }
+
+    struct TrafficSource;
+
+    impl answers::Sources for TrafficSource {
+        fn snapshot(&self) -> Option<Arc<Snapshot>> {
+            None
+        }
+        fn history(&self, _: &mut dyn FnMut(&Path)) {}
+        fn recording(&self) -> bool {
+            false
+        }
+        fn services(&self) -> Result<Vec<goodgood_core::services::ServiceInfo>, String> {
+            Ok(Vec::new())
+        }
+        fn startup(&self) -> Vec<goodgood_core::startup::StartupItem> {
+            Vec::new()
+        }
+        fn now(&self) -> i64 {
+            NOW
+        }
+        fn offset_at(&self, _: i64) -> i32 {
+            0
+        }
+        fn folders(&self) -> &[(String, &'static str)] {
+            &[]
+        }
+        fn traffic_flow(
+            &self,
+            id: u64,
+            scopes: &[TrafficScope],
+            _: bool,
+            _: usize,
+            _: usize,
+            _: usize,
+        ) -> Result<Value, answers::Refused> {
+            if id == 7 {
+                Ok(json!({
+                    "id": 7,
+                    "time": 1_234,
+                    "scopes": scopes.iter().map(|scope| scope.key()).collect::<Vec<_>>(),
+                }))
+            } else {
+                Err((
+                    Refusal::Invalid,
+                    "No captured flow with that id is in memory.".into(),
+                ))
+            }
+        }
+    }
+
+    #[test]
+    fn traffic_queries_respect_switches_scopes_and_record_reads() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        reset_state();
+        let source = TrafficSource;
+        let query = Query::TrafficFlow {
+            id: 7,
+            scopes: Vec::new(),
+            include_sensitive: false,
+            offset: 0,
+            limit: 50,
+            max_chars: 4096,
+        };
+        let (reply, audit) = traffic_reply(&source, &query);
+        let Reply::Answer(answer) = reply else {
+            panic!("traffic flow was refused");
+        };
+        assert_eq!(answer["time"], 1_234);
+        assert_eq!(answer["scopes"], json!(["metadata", "pathQuery"]));
+        let (id, time, scopes) = audit.expect("audit");
+        assert_eq!(id, 7);
+        assert_eq!(time, Some(1_234));
+        assert_eq!(scopes, vec!["metadata", "pathQuery"]);
+
+        set_traffic_access(false, Vec::new());
+        let (reply, audit) = traffic_reply(&source, &query);
+        assert!(matches!(
+            reply,
+            Reply::Refused {
+                reason: Refusal::Unavailable,
+                ..
+            }
+        ));
+        assert!(audit.is_none());
+        let (reply, _) = traffic_reply(&source, &Query::TrafficDiagnosis);
+        assert!(matches!(
+            reply,
+            Reply::Refused {
+                reason: Refusal::Unavailable,
+                ..
+            }
+        ));
+
+        set_traffic_access(true, vec!["metadata".into()]);
+        let headers = Query::TrafficFlow {
+            id: 7,
+            scopes: vec![TrafficScope::Headers],
+            include_sensitive: false,
+            offset: 0,
+            limit: 50,
+            max_chars: 4096,
+        };
+        let (reply, audit) = traffic_reply(&source, &headers);
+        assert!(matches!(
+            reply,
+            Reply::Refused {
+                reason: Refusal::Invalid,
+                ..
+            }
+        ));
+        assert_eq!(audit.expect("audit").2, vec!["headers"]);
+        let (reply, _) = traffic_reply(&source, &query);
+        let Reply::Answer(answer) = reply else {
+            panic!("metadata flow was refused");
+        };
+        assert_eq!(answer["scopes"], json!(["metadata"]));
+        set_traffic_access(true, Vec::new());
     }
 }

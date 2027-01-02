@@ -34,6 +34,7 @@ use tokio_rustls::{
     },
 };
 
+pub mod ai;
 mod diagnosis;
 pub mod scope;
 pub use diagnosis::{
@@ -140,6 +141,13 @@ pub struct Snapshot {
     pub diagnosis: Option<TrafficDiagnosis>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRead {
+    pub at: u64,
+    pub scopes: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
@@ -167,6 +175,9 @@ pub struct Summary {
     /// `bypass` (bypass host list) or `outOfScope` (outside the target list).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tunneled: Option<String>,
+    /// The latest AI read of this flow, when one has happened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_read: Option<AiRead>,
 }
 
 #[derive(Clone, Serialize)]
@@ -314,6 +325,7 @@ struct Exchange {
     timings: Timings,
     certificate_expires_at: Option<u64>,
     tunneled: Option<String>,
+    ai_read: Option<AiRead>,
     request: Payload,
     response: Payload,
     frames: Vec<Frame>,
@@ -343,6 +355,7 @@ impl Exchange {
             frames: self.frames.len(),
             timings: self.timings.clone(),
             tunneled: self.tunneled.clone(),
+            ai_read: self.ai_read.clone(),
         }
     }
     fn detail(&self) -> Detail {
@@ -831,6 +844,39 @@ impl Traffic {
             .map(Exchange::detail)
     }
 
+    /// One captured flow with the scopes, masking and paging the AI client
+    /// asked for. Returns `notFound` when the flow is no longer in memory.
+    pub fn ai_flow(
+        &self,
+        id: u64,
+        request: &ai::FlowRequest,
+    ) -> Result<serde_json::Value, &'static str> {
+        let history = self.inner.history.lock().unwrap();
+        let at = history.rows.partition_point(|row| row.id < id);
+        let row = history
+            .rows
+            .get(at)
+            .filter(|row| row.id == id)
+            .ok_or("notFound")?;
+        Ok(ai::flow_document(&row.detail(), request))
+    }
+
+    /// Marks a flow as read by AI clients so the interface can show which
+    /// scopes were read and when. Unknown flows are ignored.
+    pub fn record_ai_read(&self, id: u64, scopes: &[String], at: u64) -> bool {
+        let mut history = self.inner.history.lock().unwrap();
+        let index = history.rows.partition_point(|row| row.id < id);
+        let Some(row) = history.rows.get_mut(index).filter(|row| row.id == id) else {
+            return false;
+        };
+        row.ai_read = Some(AiRead {
+            at,
+            scopes: scopes.to_vec(),
+        });
+        history.revision = history.revision.wrapping_add(1);
+        true
+    }
+
     /// The captured request or response body decoded from its content
     /// encoding, with a filename suggested for the save dialog.
     pub fn body_file(&self, id: u64, side: &str) -> Result<BodyFile, &'static str> {
@@ -980,6 +1026,7 @@ impl Traffic {
                     timings: Timings::default(),
                     certificate_expires_at: None,
                     tunneled: None,
+                    ai_read: None,
                     request,
                     response: payload,
                     frames: Vec::new(),
@@ -1007,6 +1054,7 @@ impl Traffic {
                     timings: Timings::default(),
                     certificate_expires_at: None,
                     tunneled: None,
+                    ai_read: None,
                     request,
                     response: Payload::default(),
                     frames: Vec::new(),
@@ -1124,6 +1172,7 @@ impl Inner {
             timings: Timings::default(),
             certificate_expires_at: None,
             tunneled: None,
+            ai_read: None,
             request: Payload {
                 headers: head.headers.clone(),
                 ..Payload::default()
@@ -1171,6 +1220,7 @@ impl Inner {
             timings: Timings::default(),
             certificate_expires_at: None,
             tunneled: Some(reason.to_owned()),
+            ai_read: None,
             request: Payload::default(),
             response: Payload::default(),
             frames: Vec::new(),
@@ -1927,6 +1977,7 @@ fn har_exchange(entry: &serde_json::Value, id: u64) -> Option<Exchange> {
         timings: har_timings(entry),
         certificate_expires_at: None,
         tunneled: None,
+        ai_read: None,
         request: request_payload,
         response: Payload {
             headers: response_headers,
@@ -4769,6 +4820,7 @@ mod tests {
             timings: Timings::default(),
             certificate_expires_at: None,
             tunneled: None,
+            ai_read: None,
             request: Payload {
                 headers: vec![
                     ("Content-Type".into(), "application/json".into()),
@@ -5837,6 +5889,54 @@ mod tests {
         let row = wait_for_tunnel(&traffic, "outOfScope");
         assert_eq!(row.host, "127.0.0.1");
         traffic.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ai_flow_reads_are_scoped_masked_and_recorded() {
+        let dir = temp_dir("ai-flow");
+        let traffic = Traffic::new(&dir);
+        let har = sample_har(json!([{
+            "startedDateTime": "2026-01-02T03:04:05.000Z",
+            "request": {
+                "method": "POST",
+                "url": "https://api.test/x?token=secret",
+                "httpVersion": "HTTP/1.1",
+                "headers": [{"name": "Authorization", "value": "Bearer x"}],
+                "postData": {"text": "{\"password\":\"p\"}", "mimeType": "application/json"}
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "httpVersion": "HTTP/1.1",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 2, "mimeType": "application/json", "text": "{}"}
+            }
+        }]));
+        assert_eq!(traffic.import_har(&har), Ok(1));
+        let default = traffic.ai_flow(1, &ai::FlowRequest::default()).unwrap();
+        assert_eq!(default["scopes"], json!(["metadata", "pathQuery"]));
+        assert!(
+            default["pathQuery"]["path"]
+                .as_str()
+                .unwrap()
+                .contains("token=•••")
+        );
+        assert!(default.get("headers").is_none());
+        assert_eq!(
+            traffic.ai_flow(99, &ai::FlowRequest::default()),
+            Err("notFound")
+        );
+        assert!(traffic.detail(1).unwrap().summary.ai_read.is_none());
+        let scopes = vec!["metadata".to_owned(), "pathQuery".to_owned()];
+        assert!(traffic.record_ai_read(1, &scopes, 1_234));
+        assert!(!traffic.record_ai_read(99, &scopes, 1_234));
+        let detail = traffic.detail(1).unwrap();
+        let read = detail.summary.ai_read.expect("AI read mark");
+        assert_eq!(read.at, 1_234);
+        assert_eq!(read.scopes, scopes);
+        let snapshot = traffic.snapshot(0);
+        assert!(snapshot.rows.unwrap()[0].ai_read.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

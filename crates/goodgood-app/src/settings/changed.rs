@@ -107,6 +107,8 @@ pub const EXCLUDED_PREFERENCES: &[&str] = &[
     "treeSubtreeSum",
     "motion.charts",
     "aiAccessProtectedProcesses",
+    "aiAccessTraffic",
+    "aiAccessTrafficScopes",
     "containers.grouped",
     "logPresets",
     "devices.view",

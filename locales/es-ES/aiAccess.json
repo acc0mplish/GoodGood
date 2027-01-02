@@ -21,6 +21,7 @@
     "ok": "Correcta",
     "refused": "Rechazada",
     "entry": "{time} · {client} · {tool} · {result}",
+    "scopes": "ámbitos {scopes}",
     "note": "Solo se guardan el nombre de la herramienta y el resultado; no los argumentos ni las respuestas."
   },
   "setup": {
@@ -78,6 +79,24 @@
     "expired": "Se acabó el tiempo, así que la acción se rechazó.",
     "expiredAccept": "La propuesta ya había caducado, así que no se ejecutó nada.",
     "notifyBody": "{name}: {action}"
+  },
+  "traffic": {
+    "title": "Permitir leer el tráfico capturado",
+    "desc": "Permite que los clientes de IA lean los metadatos y las rutas de los flujos capturados por el proxy local. Solo se devuelven los ámbitos seleccionados abajo y los valores sensibles de encabezados, consulta y cuerpo se enmascaran de forma predeterminada.",
+    "scopesTitle": "Ámbitos de lectura predeterminados",
+    "scopesDesc": "Si el cliente de IA no indica ámbitos, se devuelven estos. Las solicitudes de un ámbito desactivado aquí se rechazan.",
+    "scope": {
+      "metadata": "Metadatos",
+      "pathQuery": "Ruta y consulta",
+      "headers": "Encabezados",
+      "requestBody": "Cuerpo de la solicitud",
+      "responseBody": "Cuerpo de la respuesta",
+      "sse": "Eventos SSE",
+      "wsFrames": "Tramas WebSocket"
+    },
+    "goToFlow": "Ir al flujo",
+    "flowMissing": "El flujo ya no existe o la sesión de captura cambió.",
+    "aiRead": "Leído por IA: {scopes} · {time}"
   },
   "offHint": "Al activarlo aparecen el estado del acceso, la configuración de acciones y la configuración del cliente.",
   "copyFailed": "No se pudo copiar.",

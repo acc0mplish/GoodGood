@@ -18,6 +18,7 @@
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+use crate::traffic::ai::TrafficScope;
 use goodgood_core::Snapshot;
 use goodgood_core::hardware::{
     BoardMetricKind, CpuCoreSensors, CpuLimitStatus, CpuMetricKind, CpuSensors, DiskStats,
@@ -59,6 +60,22 @@ pub trait Sources {
     /// metadata), when traffic capture is available.
     fn traffic_report(&self) -> Option<Value> {
         None
+    }
+    /// One captured flow read with the selected scopes. The host applies the
+    /// traffic read switch and scope settings before calling this.
+    fn traffic_flow(
+        &self,
+        _id: u64,
+        _scopes: &[TrafficScope],
+        _include_sensitive: bool,
+        _offset: usize,
+        _limit: usize,
+        _max_chars: usize,
+    ) -> Result<Value, Refused> {
+        Err((
+            Refusal::Unavailable,
+            "The traffic capture is not available.".to_owned(),
+        ))
     }
 }
 
@@ -261,6 +278,22 @@ pub fn answer(query: &Query, sources: &dyn Sources) -> Result<Value, Refused> {
             *only_errors,
             *limit,
             *offset,
+        ),
+        Query::TrafficFlow {
+            id,
+            scopes,
+            include_sensitive,
+            offset,
+            limit,
+            max_chars,
+        } => traffic_flow(
+            sources,
+            *id,
+            scopes,
+            *include_sensitive,
+            *offset,
+            *limit,
+            *max_chars,
         ),
         Query::ProposeAction { .. } | Query::ActionStatus { .. } => Err(unavailable(
             "Process action queries are answered by the running GoodGood.",
@@ -2153,6 +2186,28 @@ fn traffic_requests(
         "nextOffset": next_offset,
         "requests": page,
     }))
+}
+
+fn traffic_flow(
+    sources: &dyn Sources,
+    id: u64,
+    scopes: &[TrafficScope],
+    include_sensitive: bool,
+    offset: usize,
+    limit: usize,
+    max_chars: usize,
+) -> Result<Value, Refused> {
+    let limit = limit.clamp(1, crate::traffic::ai::MAX_LIMIT);
+    let max_chars = max_chars.clamp(1, crate::traffic::ai::MAX_CHARS);
+    sources
+        .traffic_flow(id, scopes, include_sensitive, offset, limit, max_chars)
+        .map_err(|(reason, message)| {
+            if message.is_empty() {
+                (reason, "The traffic capture could not be read.".to_owned())
+            } else {
+                (reason, message)
+            }
+        })
 }
 
 fn startup(sources: &dyn Sources) -> Value {

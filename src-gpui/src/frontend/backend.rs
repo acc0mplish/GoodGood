@@ -405,9 +405,32 @@ impl Desktop {
                 && id == self.traffic_selected
                 && let Ok(value) = result
             {
+                let focus = self
+                    .traffic_focus
+                    .filter(|(focus_id, _)| Some(*focus_id) == id);
                 if value.is_null() {
                     self.traffic_detail = None;
                     self.traffic_detail_id = None;
+                    if focus.is_some() {
+                        self.traffic_focus = None;
+                        self.traffic_selected = None;
+                        self.notify_toast(
+                            widgets::ToastKind::Error,
+                            label("aiAccess.traffic.flowMissing"),
+                        );
+                    }
+                } else if focus
+                    .and_then(|(_, time)| time)
+                    .is_some_and(|time| value["summary"]["time"].as_u64() != Some(time))
+                {
+                    self.traffic_detail = None;
+                    self.traffic_detail_id = None;
+                    self.traffic_focus = None;
+                    self.traffic_selected = None;
+                    self.notify_toast(
+                        widgets::ToastKind::Error,
+                        label("aiAccess.traffic.flowMissing"),
+                    );
                 } else {
                     if self.traffic_tab == "frames"
                         && value["frames"]
@@ -2625,6 +2648,35 @@ impl Desktop {
                     if self.traffic_selected == Some(id) {
                         return;
                     }
+                    self.traffic_focus = None;
+                    self.traffic_selected = Some(id);
+                    self.traffic_detail = None;
+                    self.traffic_detail_id = None;
+                    self.traffic_detail_loading = true;
+                    self.traffic_diff = None;
+                    self.traffic_detail_scroll = ScrollHandle::new();
+                    self.traffic_request_scroll = ScrollHandle::new();
+                    self.traffic_response_scroll = ScrollHandle::new();
+                    self.request(
+                        "traffic_detail",
+                        json!({"id": id}),
+                        Some(&format!("trafficDetail.{id}")),
+                        window,
+                        cx,
+                    );
+                }
+                "goFlow" => {
+                    let Some(id) = value["id"].as_u64() else {
+                        return;
+                    };
+                    let flow_time = value["time"].as_u64();
+                    if self.page != "network" {
+                        self.act(Action::Page("network".into()), window, cx);
+                    }
+                    if self.network_view != "traffic" {
+                        self.act(Action::NetworkView("traffic".into()), window, cx);
+                    }
+                    self.traffic_focus = Some((id, flow_time));
                     self.traffic_selected = Some(id);
                     self.traffic_detail = None;
                     self.traffic_detail_id = None;

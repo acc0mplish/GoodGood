@@ -501,6 +501,9 @@ struct Desktop {
     /// The history revision `traffic_rows` was read at.
     traffic_revision: u64,
     traffic_selected: Option<u64>,
+    /// The flow an AI read audit entry asked to show, with its capture time
+    /// when the audit recorded one, so a reused id can be told apart.
+    traffic_focus: Option<(u64, Option<u64>)>,
     traffic_detail: Option<Value>,
     traffic_detail_id: Option<u64>,
     traffic_detail_loading: bool,
@@ -842,6 +845,7 @@ impl Desktop {
             traffic_rows: Arc::new(Vec::new()),
             traffic_revision: 0,
             traffic_selected: None,
+            traffic_focus: None,
             traffic_detail: None,
             traffic_detail_id: None,
             traffic_detail_loading: false,

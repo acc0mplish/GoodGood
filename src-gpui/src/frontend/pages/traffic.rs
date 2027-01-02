@@ -2349,6 +2349,7 @@ impl Desktop {
             let entries = Arc::new(shown.clone());
             let collapsed = collapsed.clone();
             let selected = self.traffic_selected;
+            let focused = self.traffic_focus.as_ref().map(|(id, _)| *id);
             let compare = self.traffic_compare;
             let owner = cx.entity().downgrade();
             let base = self.traffic_scroll.0.borrow().base_handle.clone();
@@ -2544,6 +2545,7 @@ impl Desktop {
                                     let row = rows.get(*at)?;
                                     let id = row["id"].as_u64().unwrap_or(0);
                                     let selected = selected == Some(id);
+                                    let highlighted = focused == Some(id);
                                     let color = status_color(row, &p);
                                     let method = text(row, "method").to_owned();
                                     let display = if grouped {
@@ -2588,7 +2590,10 @@ impl Desktop {
                                         .text_size(theme::font(12.))
                                         .text_color(p.ink)
                                         .when(selected, |row| row.bg(p.hover_strong))
-                                        .when(!selected, |row| row.hover(move |s| s.bg(p.hover)))
+                                        .when(highlighted, |row| row.bg(p.accent.opacity(0.18)))
+                                        .when(!selected && !highlighted, |row| {
+                                            row.hover(move |s| s.bg(p.hover))
+                                        })
                                         .cursor_pointer()
                                         .on_click(move |_, window, cx| {
                                             if let Some(view) = view.upgrade() {
@@ -3742,6 +3747,33 @@ impl Desktop {
                     .text_size(theme::font(12.))
                     .text_color(p.danger)
                     .child(message),
+            );
+        }
+        if let Some(read) = summary.get("aiRead").filter(|read| !read.is_null()) {
+            let scopes: Vec<String> = read["scopes"]
+                .as_array()
+                .map(|scopes| {
+                    scopes
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|scope| label(&format!("aiAccess.traffic.scope.{scope}")))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let at = read["at"].as_u64().unwrap_or(0);
+            head = head.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .text_size(theme::font(11.))
+                    .text_color(p.accent)
+                    .child(theme::icon("InfoIcon", p.accent).size(px(12.)))
+                    .child(tr!(
+                        "aiAccess.traffic.aiRead",
+                        scopes = scopes.join(", "),
+                        time = clock(at)
+                    )),
             );
         }
         head.into_any_element()

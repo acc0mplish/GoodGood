@@ -13,6 +13,19 @@ const PROCESS_SETTINGS: &str = "aiAccessProcessSettings";
 const TERMINATE: &str = "aiAccessTerminate";
 /// Executable names kept out of AI actions, edited in preferences only.
 const PROTECTED_PROCESSES: &str = "aiAccessProtectedProcesses";
+/// Whether AI clients may read captured traffic; on by default with the
+/// narrow metadata and path scopes.
+const TRAFFIC: &str = "aiAccessTraffic";
+const TRAFFIC_SCOPES: &str = "aiAccessTrafficScopes";
+const TRAFFIC_SCOPE_KEYS: [&str; 7] = [
+    "metadata",
+    "pathQuery",
+    "headers",
+    "requestBody",
+    "responseBody",
+    "sse",
+    "wsFrames",
+];
 /// Where the host's `AccessStatus` waits for the page to draw.
 const STATUS: &str = "aiAccess";
 const STATUS_COMMAND: &str = "ai_access_status";
@@ -98,6 +111,39 @@ impl Desktop {
             self.prefs
                 .get::<Vec<String>>(PROTECTED_PROCESSES, Vec::new()),
         );
+        let scopes = self.ai_traffic_scopes();
+        crate::automation::set_traffic_access(self.prefs.get(TRAFFIC, true), scopes);
+    }
+
+    /// The traffic scopes AI clients may read and receive by default.
+    pub(in crate::frontend) fn ai_traffic_scopes(&self) -> Vec<String> {
+        let saved = self
+            .prefs
+            .get::<Vec<String>>(TRAFFIC_SCOPES, vec!["metadata".into(), "pathQuery".into()]);
+        let mut scopes: Vec<String> = saved
+            .into_iter()
+            .filter(|scope| TRAFFIC_SCOPE_KEYS.contains(&scope.as_str()))
+            .collect();
+        scopes.dedup();
+        if scopes.is_empty() {
+            scopes.push("metadata".into());
+        }
+        scopes
+    }
+
+    /// Toggles one traffic scope, keeping at least one scope selected.
+    fn toggle_ai_traffic_scope(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let mut scopes = self.ai_traffic_scopes();
+        if let Some(index) = scopes.iter().position(|scope| scope == key) {
+            if scopes.len() > 1 {
+                scopes.remove(index);
+            }
+        } else {
+            scopes.push(key.to_owned());
+        }
+        self.prefs.set(TRAFFIC_SCOPES, &scopes);
+        self.sync_ai_action_switches();
+        cx.notify();
     }
 
     /// Saves one of the two action switches and tells the host at once.
@@ -330,18 +376,63 @@ impl Desktop {
                                 } else {
                                     "aiAccess.recent.refused"
                                 });
-                                list = list.child(
-                                    div()
-                                        .text_size(theme::font(12.))
-                                        .text_color(if entry.ok { p.muted } else { p.danger })
-                                        .child(tr!(
-                                            "aiAccess.recent.entry",
-                                            time = short_time(entry.at),
-                                            client = client,
-                                            tool = entry.tool.clone(),
-                                            result = result
-                                        )),
+                                let line = tr!(
+                                    "aiAccess.recent.entry",
+                                    time = short_time(entry.at),
+                                    client = client,
+                                    tool = entry.tool.clone(),
+                                    result = result
                                 );
+                                let scopes: Vec<String> = entry
+                                    .scopes
+                                    .iter()
+                                    .map(|scope| label(&format!("aiAccess.traffic.scope.{scope}")))
+                                    .collect();
+                                let line = if scopes.is_empty() {
+                                    line
+                                } else {
+                                    format!(
+                                        "{} · {}",
+                                        line,
+                                        tr!("aiAccess.recent.scopes", scopes = scopes.join(", "))
+                                    )
+                                };
+                                let mut row = div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .text_size(theme::font(12.))
+                                    .text_color(if entry.ok { p.muted } else { p.danger })
+                                    .child(div().min_w_0().truncate().child(line));
+                                if let Some(flow_id) = entry.flow_id
+                                    && entry.ok
+                                {
+                                    let flow_time = entry.flow_time;
+                                    row = row.child(
+                                        self.btn_small(
+                                            format!("ai-flow-goto-{flow_id}-{}", entry.at),
+                                            label("aiAccess.traffic.goToFlow"),
+                                            None,
+                                            Tone::Plain,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.act(
+                                                    Action::Traffic(
+                                                        "goFlow".into(),
+                                                        json!({
+                                                            "id": flow_id,
+                                                            "time": flow_time,
+                                                        }),
+                                                    ),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }),
+                                        ),
+                                    );
+                                }
+                                list = list.child(row);
                             }
                             d.child(list).child(
                                 div()
@@ -432,6 +523,71 @@ impl Desktop {
                 Some(terminate_desc.into_any_element()),
                 None,
                 vec![terminate_switch],
+                false,
+            ),
+        ));
+
+        // Captured traffic reading and the scopes it may return. The switch
+        // and scopes are sent to the host at once, like the action switches.
+        let traffic_on = self.prefs.get(TRAFFIC, true);
+        let selected_scopes = self.ai_traffic_scopes();
+        let mut traffic_desc = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(label("aiAccess.traffic.desc"));
+        if traffic_on {
+            traffic_desc = traffic_desc
+                .child(
+                    div()
+                        .font_weight(theme::LABEL_WEIGHT)
+                        .text_color(p.ink)
+                        .child(label("aiAccess.traffic.scopesTitle")),
+                )
+                .child(
+                    div()
+                        .text_color(p.muted)
+                        .child(label("aiAccess.traffic.scopesDesc")),
+                );
+            let mut chips = div().flex().flex_wrap().items_center().gap_1();
+            for key in TRAFFIC_SCOPE_KEYS {
+                let active = selected_scopes.iter().any(|scope| scope == key);
+                chips = chips.child(
+                    self.btn_small(
+                        format!("ai-traffic-scope-{key}"),
+                        label(&format!("aiAccess.traffic.scope.{key}")),
+                        None,
+                        if active { Tone::Accent } else { Tone::Plain },
+                    )
+                    .on_click(cx.listener(move |this, _, _window, cx| {
+                        this.toggle_ai_traffic_scope(key, cx);
+                    })),
+                );
+            }
+            traffic_desc = traffic_desc.child(chips);
+        }
+        let traffic_switch = self.toggle(
+            TRAFFIC,
+            label("aiAccess.traffic.title"),
+            traffic_on,
+            false,
+            |this, on, _window, cx| {
+                this.prefs.set(TRAFFIC, json!(on));
+                this.sync_ai_action_switches();
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+        cards.push((
+            CardWidth::Full,
+            self.setting(
+                "aiAccessTraffic",
+                self.glyph("GlobeIcon"),
+                label("aiAccess.traffic.title"),
+                Some(traffic_desc.into_any_element()),
+                None,
+                vec![traffic_switch],
                 false,
             ),
         ));
@@ -695,15 +851,29 @@ mod tests {
                     "tool": "propose_process_action",
                     "ok": false,
                 },
+                {
+                    "at": 1_700_000_002_000_i64,
+                    "client": "Claude Code",
+                    "tool": "get_traffic_flow",
+                    "ok": true,
+                    "flowId": 42,
+                    "flowTime": 1_699_999_000_000_i64,
+                    "scopes": ["metadata", "pathQuery"],
+                },
             ]
         });
         let parsed = parse_status(Some(&answer)).expect("parsed");
-        assert_eq!(parsed.recent.len(), 2);
+        assert_eq!(parsed.recent.len(), 3);
         assert_eq!(parsed.recent[0].tool, "get_overview");
         assert!(parsed.recent[0].ok);
         assert_eq!(recent_client(&parsed.recent[0]), Some("Claude Code"));
         assert_eq!(parsed.recent[1].tool, "propose_process_action");
         assert!(!parsed.recent[1].ok);
         assert_eq!(recent_client(&parsed.recent[1]), None);
+        assert_eq!(parsed.recent[2].flow_id, Some(42));
+        assert_eq!(parsed.recent[2].flow_time, Some(1_699_999_000_000));
+        assert_eq!(parsed.recent[2].scopes, vec!["metadata", "pathQuery"]);
+        assert_eq!(parsed.recent[0].flow_id, None);
+        assert!(parsed.recent[0].scopes.is_empty());
     }
 }

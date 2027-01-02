@@ -59,13 +59,13 @@ mod tests {
     fn draft_scope_parses_and_normalizes_hosts() {
         let scope = draft_scope(
             "targeted",
-            " API.Example.com, *.app.test\nbad host",
+            " API.Example.com, *.app.test\nhttps://bad.test",
             "auth.app.test, api.example.com",
         );
         assert_eq!(scope.mode, ScopeMode::Targeted);
         assert_eq!(scope.target_hosts, vec!["api.example.com", "*.app.test"]);
         assert_eq!(scope.bypass_hosts, vec!["auth.app.test", "api.example.com"]);
-        assert_eq!(overlap(&scope), vec!["api.example.com"]);
+        assert_eq!(overlap(&scope), vec!["api.example.com", "auth.app.test"]);
         assert_eq!(
             join_hosts(&scope.target_hosts),
             "api.example.com, *.app.test"

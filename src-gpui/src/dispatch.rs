@@ -1113,6 +1113,16 @@ pub fn invoke(host: &Host, name: &str, args: Value) -> Result<Value, Value> {
         "install_traffic_ca" => crate::commands::install_traffic_ca(host.state())
             .map(|value| serde_json::to_value(value).expect("serializable command response"))
             .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "check_traffic_ca" => Ok(serde_json::to_value(crate::commands::check_traffic_ca(
+            host.state(),
+        ))
+        .expect("serializable command response")),
+        "export_traffic_ca" => crate::commands::export_traffic_ca(host.state())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
+        "open_traffic_ca_folder" => crate::commands::open_traffic_ca_folder(host.state())
+            .map(|value| serde_json::to_value(value).expect("serializable command response"))
+            .map_err(|error| serde_json::to_value(error).unwrap_or(serde_json::Value::Null)),
         "close_connection" => crate::commands::close_connection(
             host.state(),
             argument::<String>(&args, "localAddress")?,

@@ -57,6 +57,8 @@
     "pickTask": "Elija una aplicación o archivo para ejecutar",
     "pickProgram": "Elija un programa para la regla",
     "exportHar": "Exportar tráfico como HAR",
+    "exportCa": "Exportar certificado CA",
+    "caFilter": "Certificado CA",
     "saveTrafficBody": "Guardar cuerpo del tráfico",
     "harFilter": "Archivo HTTP",
     "importHar": "Importar HAR de tráfico",

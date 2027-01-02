@@ -34,8 +34,10 @@ use tokio_rustls::{
     },
 };
 
+pub mod ca_trust;
 mod diagnosis;
 pub mod kind;
+pub use ca_trust::{CaTrust, TrustState};
 pub use diagnosis::{
     BASELINE_FORMAT, BASELINE_VERSION, Baseline, Certainty, CompareCounts, CompareLimits,
     CompareReport, Coverage, DEFAULT_ERROR_RATE, DEFAULT_LATENCY_MS, DEFAULT_LATENCY_PERCENT,
@@ -117,6 +119,10 @@ pub struct Status {
     pub port: u16,
     pub address: String,
     pub ca_path: String,
+    pub ca_dir: String,
+    pub ca_fingerprint: String,
+    pub ca_trust: String,
+    pub ca_trust_reason: Option<String>,
     pub ca_ready: bool,
     pub ca_trusted: bool,
     pub ca_error: Option<String>,
@@ -1042,6 +1048,13 @@ impl Traffic {
     pub fn certificate_der(&self) -> Option<Vec<u8>> {
         self.inner.ca.as_ref().map(|ca| ca.der.clone())
     }
+
+    /// The public CA certificate PEM for saving. The private key is never
+    /// included here or written by the export command.
+    pub fn certificate_pem(&self) -> Option<String> {
+        self.inner.ca.as_ref()?;
+        std::fs::read_to_string(&self.inner.ca_path).ok()
+    }
 }
 
 impl Inner {
@@ -1060,11 +1073,32 @@ impl Inner {
                 (true, live.port, live.fallback_from)
             })
         };
+        let ca_dir = self
+            .ca_path
+            .parent()
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (ca_fingerprint, ca_trust, ca_trust_reason) = match &self.ca {
+            Some(ca) => (
+                ca_trust::fingerprint(&ca.der),
+                TrustState::Untrusted.key().to_owned(),
+                None,
+            ),
+            None => (
+                String::new(),
+                TrustState::Unknown.key().to_owned(),
+                self.ca_error.clone(),
+            ),
+        };
         Status {
             running,
             port,
             address: format!("127.0.0.1:{port}"),
             ca_path: self.ca_path.to_string_lossy().into_owned(),
+            ca_dir,
+            ca_fingerprint,
+            ca_trust,
+            ca_trust_reason,
             ca_ready: self.ca.is_some(),
             ca_trusted: false,
             ca_error: self.ca_error.clone(),
@@ -3587,6 +3621,7 @@ async fn write_response_head<W: AsyncWrite + Unpin>(
     write.write_all(out.as_bytes()).await
 }
 
+#[allow(clippy::result_large_err)]
 async fn connect_upstream(
     host: &str,
     port: u16,
@@ -3714,7 +3749,7 @@ impl std::fmt::Display for RelayCode {
 impl std::error::Error for RelayCode {}
 
 fn relay_io_error(code: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::Other, RelayCode(code))
+    io::Error::other(RelayCode(code))
 }
 
 fn relay_error_code(error: &io::Error) -> Option<&'static str> {

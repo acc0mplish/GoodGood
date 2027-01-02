@@ -596,6 +596,9 @@ pub(in crate::frontend) fn error_key(code: &str) -> &'static str {
         "noTraffic" => "connections.traffic.error.noTraffic",
         "invalidRules" => "connections.traffic.error.invalidRules",
         "invalidLimit" => "connections.traffic.error.invalidLimit",
+        "exportFailed" => "connections.traffic.error.exportFailed",
+        "folderFailed" => "connections.traffic.error.folderFailed",
+        "checkFailed" => "connections.traffic.error.checkFailed",
         "replay" | "replayFailed" => "connections.traffic.error.failed",
         "replayUnsupported" => "connections.traffic.error.replayUnsupported",
         "replayBodyTooLarge" => "connections.traffic.error.replayBodyTooLarge",
@@ -1273,6 +1276,7 @@ impl Desktop {
         cx.notify();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn traffic_toolbar(
         &self,
         methods: &[String],

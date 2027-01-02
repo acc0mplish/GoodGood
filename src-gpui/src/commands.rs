@@ -3885,15 +3885,17 @@ fn traffic_status(
     state: &AppState,
     mut status: goodgood_app::traffic::Status,
 ) -> goodgood_app::traffic::Status {
-    status.ca_trusted = traffic_ca_trusted(state);
+    let trust = traffic_ca_trust(state);
+    status.ca_trusted = trust.state == goodgood_app::traffic::TrustState::Trusted;
+    status.ca_trust = trust.state.key().to_owned();
+    status.ca_trust_reason = trust.reason;
+    status.ca_fingerprint = trust.fingerprint;
     status
 }
 
-fn traffic_ca_trusted(state: &AppState) -> bool {
-    let Some(der) = state.traffic.certificate_der() else {
-        return false;
-    };
-    certificate_installed(&der)
+fn traffic_ca_trust(state: &AppState) -> goodgood_app::traffic::CaTrust {
+    let der = state.traffic.certificate_der();
+    goodgood_app::traffic::ca_trust::classify(der.as_deref(), trusted_root_certificates())
 }
 
 fn traffic_now_ms() -> u64 {
@@ -3949,14 +3951,12 @@ fn certificate_store() -> Option<windows::Win32::Security::Cryptography::HCERTST
 }
 
 #[cfg(windows)]
-fn certificate_installed(der: &[u8]) -> bool {
+fn trusted_root_certificates() -> Result<Vec<Vec<u8>>, &'static str> {
     use windows::Win32::Security::Cryptography::{
         CERT_CONTEXT, CertCloseStore, CertEnumCertificatesInStore,
     };
-    let Some(store) = certificate_store() else {
-        return false;
-    };
-    let mut found = false;
+    let store = certificate_store().ok_or("storeUnavailable")?;
+    let mut certificates = Vec::new();
     let mut current: *mut CERT_CONTEXT = std::ptr::null_mut();
     loop {
         current = unsafe {
@@ -3967,28 +3967,18 @@ fn certificate_installed(der: &[u8]) -> bool {
         }
         let context = unsafe { &*current };
         let length = context.cbCertEncoded as usize;
-        if length == der.len() {
+        if length > 0 {
             let encoded = unsafe { std::slice::from_raw_parts(context.pbCertEncoded, length) };
-            if encoded == der {
-                found = true;
-                break;
-            }
+            certificates.push(encoded.to_vec());
         }
     }
-    if !current.is_null() {
-        let _ = unsafe {
-            windows::Win32::Security::Cryptography::CertFreeCertificateContext(Some(
-                current as *const _,
-            ))
-        };
-    }
     let _ = unsafe { CertCloseStore(Some(store), 0) };
-    found
+    Ok(certificates)
 }
 
 #[cfg(not(windows))]
-fn certificate_installed(_: &[u8]) -> bool {
-    false
+fn trusted_root_certificates() -> Result<Vec<Vec<u8>>, &'static str> {
+    Err("unsupported")
 }
 
 /// The traffic history as of `revision`: the rows and diagnosis come only when
@@ -4492,6 +4482,43 @@ pub fn install_traffic_ca(
     install_certificate(&der)?;
     let status = state.traffic.status();
     Ok(traffic_status(&state, status))
+}
+
+/// Re-reads the current user's trusted root store and returns the current CA
+/// trust state. No store is changed.
+pub fn check_traffic_ca(state: State<'_, AppState>) -> goodgood_app::traffic::Status {
+    let status = state.traffic.status();
+    traffic_status(&state, status)
+}
+
+/// Saves only the public CA certificate to a file chosen with the native save
+/// dialog. Returns `Ok(false)` when the dialog was cancelled.
+pub fn export_traffic_ca(state: State<'_, AppState>) -> Result<bool, String> {
+    let pem = state
+        .traffic
+        .certificate_pem()
+        .ok_or_else(|| "caUnavailable".to_owned())?;
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr!("host.exportCa"))
+        .add_filter(tr!("host.caFilter"), &["crt", "pem", "cer"])
+        .set_file_name("goodgood-ca.crt")
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    std::fs::write(&path, pem.as_bytes()).map_err(|_| "exportFailed".to_owned())?;
+    log::info!("traffic CA exported; bytes={}", pem.len());
+    Ok(true)
+}
+
+/// Reveals the public CA certificate in Explorer; the CA private key is not
+/// opened or shown.
+pub fn open_traffic_ca_folder(state: State<'_, AppState>) -> Result<(), String> {
+    let status = state.traffic.status();
+    if status.ca_path.is_empty() || !std::path::Path::new(&status.ca_path).is_file() {
+        return Err("caUnavailable".into());
+    }
+    reveal_in_explorer(status.ca_path).map_err(|_| "folderFailed".to_owned())
 }
 
 #[cfg(windows)]

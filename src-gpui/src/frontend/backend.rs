@@ -369,6 +369,47 @@ impl Desktop {
             cx.notify();
             return;
         }
+        if pending.command == "check_traffic_ca" {
+            match result {
+                Ok(value) => {
+                    self.traffic_error = None;
+                    self.traffic_status = value;
+                }
+                Err(error) => {
+                    self.traffic_error = Some(error.as_str().unwrap_or("checkFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "export_traffic_ca" {
+            match result {
+                Ok(value) => {
+                    if value.as_bool() == Some(true) {
+                        self.traffic_error = None;
+                        self.notify_toast(
+                            widgets::ToastKind::Success,
+                            label("connections.traffic.ca.exported"),
+                        );
+                    }
+                }
+                Err(error) => {
+                    self.traffic_error = Some(error.as_str().unwrap_or("exportFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if pending.command == "open_traffic_ca_folder" {
+            match result {
+                Ok(_) => self.traffic_error = None,
+                Err(error) => {
+                    self.traffic_error = Some(error.as_str().unwrap_or("folderFailed").to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
         if pending.command == "traffic_detail" {
             let id = pending.args["id"].as_u64();
             self.traffic_detail_loading = false;
@@ -2498,6 +2539,18 @@ impl Desktop {
                     self.traffic_busy = true;
                     self.traffic_error = None;
                     self.request("install_traffic_ca", json!({}), None, window, cx);
+                }
+                "caCheck" => {
+                    self.traffic_error = None;
+                    self.request("check_traffic_ca", json!({}), None, window, cx);
+                }
+                "exportCa" => {
+                    self.traffic_error = None;
+                    self.request("export_traffic_ca", json!({}), None, window, cx);
+                }
+                "openCaFolder" => {
+                    self.traffic_error = None;
+                    self.request("open_traffic_ca_folder", json!({}), None, window, cx);
                 }
                 "select" => {
                     let Some(id) = value["id"].as_u64() else {

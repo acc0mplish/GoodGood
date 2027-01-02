@@ -69,6 +69,84 @@ pub(in crate::frontend) fn ca_state_key(status: &Value) -> &'static str {
     }
 }
 
+/// The CA trust state key used in the CA panel and checklist.
+pub(in crate::frontend) fn ca_value_key(status: &Value) -> &'static str {
+    match ca_state_key(status) {
+        "connections.traffic.captureStatus.caTrusted" => "connections.traffic.ca.trusted",
+        "connections.traffic.captureStatus.caUntrusted" => "connections.traffic.ca.untrusted",
+        _ => "connections.traffic.ca.unknown",
+    }
+}
+
+/// The locale key explaining an unknown or untrusted CA state, if any.
+pub(in crate::frontend) fn ca_reason_key(status: &Value) -> Option<&'static str> {
+    let reason = text(status, "caTrustReason");
+    match reason {
+        "notInstalled" => Some("connections.traffic.ca.reasonNotInstalled"),
+        "fingerprintChanged" => Some("connections.traffic.ca.reasonFingerprintChanged"),
+        "storeUnavailable" => Some("connections.traffic.ca.reasonStoreUnavailable"),
+        "unsupported" => Some("connections.traffic.ca.reasonUnsupported"),
+        "caUnavailable" => Some("connections.traffic.ca.reasonCaUnavailable"),
+        _ if reason.is_empty() && !boolean(status, "caReady") => {
+            Some("connections.traffic.ca.reasonCaUnavailable")
+        }
+        _ => None,
+    }
+}
+
+/// One row of the capture checklist: item key and state (`ok`, `fail` or
+/// `unknown`). Uncheckable items stay `unknown`, never `ok`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::frontend) struct ChecklistEntry {
+    pub item: &'static str,
+    pub state: &'static str,
+}
+
+/// Builds the capture checklist from the host status. Proxy settings and the
+/// Firefox trust store cannot be read here, so they stay unknown.
+pub(in crate::frontend) fn capture_checklist(status: &Value) -> Vec<ChecklistEntry> {
+    let running = boolean(status, "running");
+    let port = status["port"].as_u64().unwrap_or(0);
+    let count = status["count"].as_u64().unwrap_or(0);
+    let ca_state = match ca_state_key(status) {
+        "connections.traffic.captureStatus.caTrusted" => "ok",
+        "connections.traffic.captureStatus.caUntrusted" => "fail",
+        _ => "unknown",
+    };
+    vec![
+        ChecklistEntry {
+            item: "proxy",
+            state: if running { "ok" } else { "fail" },
+        },
+        ChecklistEntry {
+            item: "port",
+            state: if running && port > 0 { "ok" } else { "unknown" },
+        },
+        ChecklistEntry {
+            item: "recent",
+            state: if !running {
+                "unknown"
+            } else if count > 0 {
+                "ok"
+            } else {
+                "fail"
+            },
+        },
+        ChecklistEntry {
+            item: "ca",
+            state: ca_state,
+        },
+        ChecklistEntry {
+            item: "appProxy",
+            state: "unknown",
+        },
+        ChecklistEntry {
+            item: "firefox",
+            state: "unknown",
+        },
+    ]
+}
+
 impl Desktop {
     /// The thin capture strip above the traffic and API debug tabs: whether
     /// the proxy runs, where it listens, CA trust, the record count and a
@@ -338,6 +416,384 @@ impl Desktop {
             )
     }
 
+    fn debug_ca_panel(&self, status: &Value, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let mono = theme::mono_font(cx);
+        let state_key = ca_value_key(status);
+        let reason = ca_reason_key(status);
+        let trusted = ca_state_key(status) == "connections.traffic.captureStatus.caTrusted";
+        let unknown = ca_state_key(status) == "connections.traffic.captureStatus.caUnknown";
+        let state_color = if trusted {
+            p.network
+        } else if unknown {
+            p.muted
+        } else {
+            p.io
+        };
+        let fingerprint = text(status, "caFingerprint").to_owned();
+        let ca_path = text(status, "caPath").to_owned();
+        let ca_dir = text(status, "caDir").to_owned();
+        let mut row = div().flex().flex_wrap().items_center().gap_2();
+        row = row
+            .child(self.state_pill(
+                label(state_key),
+                if trusted {
+                    "ok"
+                } else if unknown {
+                    "off"
+                } else {
+                    "warn"
+                },
+            ))
+            .when_some(reason, |d, reason| {
+                d.child(
+                    div()
+                        .text_size(theme::font(12.))
+                        .text_color(state_color)
+                        .child(label(reason)),
+                )
+            });
+        let mut card = self
+            .debug_card(label("connections.traffic.ca.stateTitle"))
+            .child(row);
+        if !fingerprint.is_empty() {
+            let copy_value = fingerprint.clone();
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .text_size(theme::font(11.))
+                    .text_color(p.muted)
+                    .child(tr!(
+                        "connections.traffic.ca.fingerprint",
+                        fingerprint = fingerprint.clone()
+                    ))
+                    .child(
+                        self.btn_small(
+                            "ca-copy-fingerprint",
+                            label("common.edit.copy"),
+                            Some("CopyIcon"),
+                            widgets::Tone::Ghost,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.act(
+                                    Action::Copy(
+                                        copy_value.clone(),
+                                        "connections.copied.fingerprint",
+                                    ),
+                                    window,
+                                    cx,
+                                );
+                            },
+                        )),
+                    )
+                    .child(
+                        div()
+                            .font_family(mono.clone())
+                            .text_size(theme::font(10.))
+                            .whitespace_normal()
+                            .child(fingerprint.clone()),
+                    ),
+            );
+        }
+        if !ca_path.is_empty() {
+            let copy_path = ca_path.clone();
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .text_size(theme::font(11.))
+                    .text_color(p.muted)
+                    .child(tr!("connections.traffic.ca.path", path = ca_path.clone()))
+                    .child(
+                        self.btn_small(
+                            "ca-copy-path",
+                            label("connections.copied.path"),
+                            Some("CopyIcon"),
+                            widgets::Tone::Ghost,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.act(
+                                    Action::Copy(copy_path.clone(), "connections.copied.path"),
+                                    window,
+                                    cx,
+                                );
+                            },
+                        )),
+                    ),
+            );
+        }
+        let mut actions = div().flex().flex_wrap().items_center().gap_2();
+        actions = actions
+            .child(
+                self.btn_small(
+                    "ca-install",
+                    label("connections.traffic.installCa"),
+                    Some("ShieldIcon"),
+                    if trusted {
+                        widgets::Tone::Plain
+                    } else {
+                        widgets::Tone::Accent
+                    },
+                )
+                .inert(self.traffic_busy)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Traffic("ca".into(), Value::Null), window, cx);
+                })),
+            )
+            .child(
+                self.btn_small(
+                    "ca-export",
+                    label("connections.traffic.ca.export"),
+                    Some("DownloadIcon"),
+                    widgets::Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Traffic("exportCa".into(), Value::Null), window, cx);
+                })),
+            )
+            .child(
+                self.btn_small(
+                    "ca-open-folder",
+                    label("connections.traffic.ca.openFolder"),
+                    Some("OpenFolderIcon"),
+                    widgets::Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(
+                        Action::Traffic("openCaFolder".into(), Value::Null),
+                        window,
+                        cx,
+                    );
+                })),
+            )
+            .child(
+                self.btn_small(
+                    "ca-recheck",
+                    label("connections.traffic.ca.recheck"),
+                    Some("RefreshIcon"),
+                    widgets::Tone::Plain,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.act(Action::Traffic("caCheck".into(), Value::Null), window, cx);
+                })),
+            );
+        card = card.child(actions);
+        card = card.child(if trusted {
+            div()
+                .text_size(theme::font(12.))
+                .text_color(p.network)
+                .child(label("connections.traffic.ca.verified"))
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .text_size(theme::font(12.))
+                .text_color(p.muted)
+                .child(label("connections.traffic.ca.installGuide"))
+                .when(!unknown, |d| {
+                    d.child(label("connections.traffic.ca.installStillUntrusted"))
+                })
+        });
+        if !ca_dir.is_empty() {
+            let copy_dir = ca_dir.clone();
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .text_size(theme::font(11.))
+                    .text_color(p.muted)
+                    .child(ca_dir.clone())
+                    .child(
+                        self.btn_small(
+                            "ca-copy-folder",
+                            label("connections.traffic.checklist.copyFolder"),
+                            Some("CopyIcon"),
+                            widgets::Tone::Ghost,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.act(
+                                    Action::Copy(copy_dir.clone(), "connections.copied.folder"),
+                                    window,
+                                    cx,
+                                );
+                            },
+                        )),
+                    ),
+            );
+        }
+        card.child(
+            div()
+                .text_size(theme::font(11.))
+                .text_color(p.faint)
+                .child(label("connections.traffic.ca.privateKeyNote")),
+        )
+    }
+
+    fn debug_checklist_panel(&self, status: &Value, address: &str, cx: &mut Context<Self>) -> Div {
+        let p = self.palette;
+        let running = boolean(status, "running");
+        let port = status["port"].as_u64().unwrap_or(0);
+        let count = status["count"].as_u64().unwrap_or(0);
+        let mut card = self.debug_card(label("connections.traffic.checklist.title"));
+        for entry in capture_checklist(status) {
+            let (title_key, message, color) = match entry.item {
+                "proxy" if entry.state == "ok" => (
+                    "connections.traffic.checklist.proxy",
+                    tr!(
+                        "connections.traffic.checklist.proxyOk",
+                        address = address.to_owned()
+                    ),
+                    p.network,
+                ),
+                "proxy" => (
+                    "connections.traffic.checklist.proxy",
+                    label("connections.traffic.checklist.proxyOff"),
+                    p.danger,
+                ),
+                "port" if entry.state == "ok" => (
+                    "connections.traffic.checklist.port",
+                    tr!("connections.traffic.checklist.portOk", port = port),
+                    p.network,
+                ),
+                "port" => (
+                    "connections.traffic.checklist.port",
+                    label("connections.traffic.checklist.portUnknown"),
+                    p.muted,
+                ),
+                "recent" if entry.state == "ok" => (
+                    "connections.traffic.checklist.recent",
+                    tr!("connections.traffic.checklist.recentOk", count = count),
+                    p.network,
+                ),
+                "recent" if running => (
+                    "connections.traffic.checklist.recent",
+                    label("connections.traffic.checklist.recentNone"),
+                    p.io,
+                ),
+                "recent" => (
+                    "connections.traffic.checklist.recent",
+                    label("connections.traffic.checklist.recentUnknown"),
+                    p.muted,
+                ),
+                "ca" => (
+                    "connections.traffic.checklist.ca",
+                    ca_reason_key(status)
+                        .map(label)
+                        .unwrap_or_else(|| label(ca_value_key(status))),
+                    match entry.state {
+                        "ok" => p.network,
+                        "fail" => p.io,
+                        _ => p.muted,
+                    },
+                ),
+                "appProxy" => (
+                    "connections.traffic.checklist.appProxy",
+                    tr!(
+                        "connections.traffic.checklist.appProxyUnknown",
+                        address = address.to_owned()
+                    ),
+                    p.muted,
+                ),
+                _ => (
+                    "connections.traffic.checklist.firefox",
+                    label("connections.traffic.checklist.firefoxUnknown"),
+                    p.muted,
+                ),
+            };
+            let state_key = format!("connections.traffic.checklist.{}", entry.state);
+            card = card.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .text_size(theme::font(12.))
+                    .child(
+                        div()
+                            .w(px(72.))
+                            .flex_shrink_0()
+                            .text_color(color)
+                            .child(label(&state_key)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(div().text_color(p.ink).child(label(title_key)))
+                            .child(div().text_color(p.muted).child(message)),
+                    ),
+            );
+        }
+        let ca_path = text(status, "caPath").to_owned();
+        let ca_dir = text(status, "caDir").to_owned();
+        let copy_address = address.to_owned();
+        let mut footer = div().flex().flex_wrap().items_center().gap_2().child(
+            self.btn_small(
+                "checklist-copy-address",
+                label("connections.traffic.checklist.copyAddress"),
+                Some("CopyIcon"),
+                widgets::Tone::Ghost,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.act(
+                    Action::Copy(copy_address.clone(), "connections.copied.address"),
+                    window,
+                    cx,
+                );
+            })),
+        );
+        if !ca_path.is_empty() {
+            let value = ca_path.clone();
+            footer = footer.child(
+                self.btn_small(
+                    "checklist-copy-path",
+                    label("connections.traffic.checklist.copyPath"),
+                    Some("CopyIcon"),
+                    widgets::Tone::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(
+                        Action::Copy(value.clone(), "connections.copied.path"),
+                        window,
+                        cx,
+                    );
+                })),
+            );
+        }
+        if !ca_dir.is_empty() {
+            let value = ca_dir.clone();
+            footer = footer.child(
+                self.btn_small(
+                    "checklist-copy-folder",
+                    label("connections.traffic.checklist.copyFolder"),
+                    Some("CopyIcon"),
+                    widgets::Tone::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.act(
+                        Action::Copy(value.clone(), "connections.copied.folder"),
+                        window,
+                        cx,
+                    );
+                })),
+            );
+        }
+        card.child(footer)
+    }
+
     fn debug_environment_section(
         &mut self,
         window: &mut Window,
@@ -491,6 +947,8 @@ impl Desktop {
         let guide = self.traffic_guide.then(|| {
             self.traffic_guide_panel(&address, running, boolean(&status, "caTrusted"), cx)
         });
+        let ca_panel = self.debug_ca_panel(&status, cx);
+        let checklist = self.debug_checklist_panel(&status, &address, cx);
         div()
             .id("api-debug-environment")
             .flex_1()
@@ -508,6 +966,8 @@ impl Desktop {
                     .child(label("connections.traffic.debug.environment.title")),
             )
             .child(proxy)
+            .child(ca_panel)
+            .child(checklist)
             .child(scope)
             .child(limits)
             .when_some(guide, |d, guide| d.child(guide))
@@ -636,8 +1096,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        ca_state_key, capture_pause_supported, capture_paused, normalize_debug_section,
-        normalize_network_view, pending_breakpoints,
+        ca_reason_key, ca_state_key, ca_value_key, capture_checklist, capture_pause_supported,
+        capture_paused, normalize_debug_section, normalize_network_view, pending_breakpoints,
     };
     use serde_json::json;
 
@@ -699,6 +1159,72 @@ mod tests {
         assert_eq!(
             ca_state_key(&json!({"caTrusted": false, "caReady": false})),
             "connections.traffic.captureStatus.caUnknown"
+        );
+        assert_eq!(
+            ca_value_key(&json!({"caTrust": "untrusted"})),
+            "connections.traffic.ca.untrusted"
+        );
+        assert_eq!(
+            ca_reason_key(&json!({"caTrustReason": "fingerprintChanged"})),
+            Some("connections.traffic.ca.reasonFingerprintChanged")
+        );
+        assert_eq!(
+            ca_reason_key(&json!({"caTrustReason": "storeUnavailable"})),
+            Some("connections.traffic.ca.reasonStoreUnavailable")
+        );
+        assert_eq!(
+            ca_reason_key(&json!({"caTrustReason": "notInstalled"})),
+            Some("connections.traffic.ca.reasonNotInstalled")
+        );
+    }
+
+    #[test]
+    fn capture_checklist_never_marks_uncheckable_items_as_success() {
+        let running = json!({"running": true, "port": 4663, "count": 4, "caTrust": "trusted"});
+        let entries = capture_checklist(&running);
+        let state = |item: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.item == item)
+                .map(|entry| entry.state)
+        };
+        assert_eq!(state("proxy"), Some("ok"));
+        assert_eq!(state("port"), Some("ok"));
+        assert_eq!(state("recent"), Some("ok"));
+        assert_eq!(state("ca"), Some("ok"));
+        assert_eq!(state("appProxy"), Some("unknown"));
+        assert_eq!(state("firefox"), Some("unknown"));
+
+        let stopped = json!({"running": false, "port": 4663, "count": 0, "caTrust": "unknown"});
+        let entries = capture_checklist(&stopped);
+        let state = |item: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.item == item)
+                .map(|entry| entry.state)
+        };
+        assert_eq!(state("proxy"), Some("fail"));
+        assert_eq!(state("port"), Some("unknown"));
+        assert_eq!(state("recent"), Some("unknown"));
+        assert_eq!(state("ca"), Some("unknown"));
+
+        let empty = json!({"running": true, "port": 4663, "count": 0, "caTrust": "untrusted"});
+        let entries = capture_checklist(&empty);
+        assert_eq!(
+            entries
+                .iter()
+                .find(|entry| entry.item == "recent")
+                .unwrap()
+                .state,
+            "fail"
+        );
+        assert_eq!(
+            entries
+                .iter()
+                .find(|entry| entry.item == "ca")
+                .unwrap()
+                .state,
+            "fail"
         );
     }
 }

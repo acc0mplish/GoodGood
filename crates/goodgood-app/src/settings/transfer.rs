@@ -166,7 +166,7 @@ fn excluded_preference(key: &str) -> bool {
 }
 
 /// Settings fields that travel with the configuration, in file order.
-const ALLOWED_SETTINGS: [&str; 38] = [
+const ALLOWED_SETTINGS: [&str; 39] = [
     "language",
     "theme",
     "profiles",
@@ -202,6 +202,7 @@ const ALLOWED_SETTINGS: [&str; 38] = [
     "hardwareAcceleration",
     "trafficKnownServices",
     "trafficRules",
+    "trafficBreakpoints",
     "trafficBaselineLatencyMs",
     "trafficBaselineLatencyPercent",
     "trafficBaselineErrorRatePercent",

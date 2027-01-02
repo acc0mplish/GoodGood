@@ -5,6 +5,9 @@ use crate::frontend::widgets::ButtonExt;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
 
+mod debug;
+pub(in crate::frontend) use debug::TrafficDebugUi;
+
 const ROW_HEIGHT: f32 = 30.;
 const HEADER_HEIGHT: f32 = 26.;
 const METHOD_WIDTH: f32 = 42.;
@@ -461,6 +464,14 @@ fn row_error_key(code: &str) -> Option<&'static str> {
         "replayConnectFailed" => Some("connections.traffic.error.replayConnectFailed"),
         "replayTlsFailed" => Some("connections.traffic.error.replayTlsFailed"),
         "replayResponseFailed" => Some("connections.traffic.error.replayResponseFailed"),
+        "breakpointStopped" => Some("connections.traffic.error.breakpointStopped"),
+        "bodyNotEditable" => Some("connections.traffic.error.bodyNotEditable"),
+        "invalidAction" => Some("connections.traffic.error.invalidAction"),
+        "invalidStatus" => Some("connections.traffic.error.invalidStatus"),
+        "invalidReason" => Some("connections.traffic.error.invalidReason"),
+        "tooManyHeaders" => Some("connections.traffic.error.tooManyHeaders"),
+        "invalidHeader" => Some("connections.traffic.error.invalidHeader"),
+        "headerTooLarge" => Some("connections.traffic.error.headerTooLarge"),
         _ => None,
     }
 }
@@ -505,6 +516,14 @@ fn error_key(code: &str) -> &'static str {
         "replayConnectFailed" => "connections.traffic.error.replayConnectFailed",
         "replayTlsFailed" => "connections.traffic.error.replayTlsFailed",
         "replayResponseFailed" => "connections.traffic.error.replayResponseFailed",
+        "breakpointStopped" => "connections.traffic.error.breakpointStopped",
+        "bodyNotEditable" => "connections.traffic.error.bodyNotEditable",
+        "invalidAction" => "connections.traffic.error.invalidAction",
+        "invalidStatus" => "connections.traffic.error.invalidStatus",
+        "invalidReason" => "connections.traffic.error.invalidReason",
+        "tooManyHeaders" => "connections.traffic.error.tooManyHeaders",
+        "invalidHeader" => "connections.traffic.error.invalidHeader",
+        "headerTooLarge" => "connections.traffic.error.headerTooLarge",
         _ => "connections.traffic.error.failed",
     }
 }
@@ -1161,6 +1180,7 @@ impl Desktop {
                 );
             }
         }
+        self.traffic_debug_arrived(&value, window, cx);
         cx.notify();
     }
 
@@ -2685,6 +2705,10 @@ impl Desktop {
                                                 .truncate()
                                                 .child(method),
                                         )
+                                        .when_some(
+                                            debug::traffic_debug_badge(row, &p),
+                                            |line, badge| line.child(badge),
+                                        )
                                         .child(
                                             div()
                                                 .flex_1()
@@ -2861,6 +2885,7 @@ impl Desktop {
         let guide = self
             .traffic_guide
             .then(|| self.traffic_guide_panel(&address, running, ca_trusted, cx));
+        let debug_bar = self.traffic_debug_bar(cx);
         let mut panel = div()
             .flex_1()
             .min_h_0()
@@ -2876,7 +2901,11 @@ impl Desktop {
             .rounded(px(8.))
             .overflow_hidden()
             .bg(p.layer)
-            .child(strip);
+            .child(strip)
+            .child(debug_bar);
+        if let Some(debug_view) = self.traffic_debug_view(window, cx) {
+            panel = panel.child(debug_view);
+        }
         if let Some(diagnosis_panel) = self.traffic_diagnosis_panel(window, cx) {
             panel = panel.child(diagnosis_panel);
         }
@@ -3698,6 +3727,9 @@ impl Desktop {
                     .text_color(p.danger)
                     .child(message),
             );
+        }
+        if let Some(info) = self.traffic_debug_detail_info(summary, cx) {
+            head = head.child(info);
         }
         head.into_any_element()
     }

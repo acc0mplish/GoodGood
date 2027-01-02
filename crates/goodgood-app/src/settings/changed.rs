@@ -32,6 +32,7 @@ pub const EXCLUDED_SETTINGS: &[&str] = &[
     "thresholds.heatRamp",
     "trafficKnownServices",
     "trafficRules",
+    "trafficBreakpoints",
     "trafficBaselineLatencyMs",
     "trafficBaselineLatencyPercent",
     "trafficBaselineErrorRatePercent",

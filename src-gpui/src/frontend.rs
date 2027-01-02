@@ -532,6 +532,8 @@ struct Desktop {
     traffic_rules_error: Option<String>,
     /// The baseline limits editor is open.
     traffic_limits_open: bool,
+    /// API debugging controls: breakpoints, rewrite rules and request compose.
+    traffic_debug: pages::traffic::TrafficDebugUi,
     /// Requests are grouped by domain with a waterfall bar when true.
     traffic_grouped: bool,
     /// Domain groups hidden from the tree.
@@ -849,6 +851,7 @@ impl Desktop {
             traffic_rules_errors: Vec::new(),
             traffic_rules_error: None,
             traffic_limits_open: false,
+            traffic_debug: Default::default(),
             traffic_grouped: prefs.get("trafficGrouped", true),
             traffic_collapsed: HashSet::new(),
             traffic_scroll: UniformListScrollHandle::new(),

@@ -142,6 +142,9 @@ impl Desktop {
             self.editor_command_completed(&pending.command, &pending.args, result, window, cx);
             return;
         }
+        if self.traffic_debug_complete(&pending.command, &pending.args, &result, window, cx) {
+            return;
+        }
         if pending.command == "start_folder_usage" {
             if let Err(error) = result {
                 self.folder_usage_start_failed(&pending.args, &error, window, cx);
@@ -2626,7 +2629,9 @@ impl Desktop {
                         .update(cx, |state, cx| state.set_value(query, window, cx));
                     self.traffic_scroll = UniformListScrollHandle::new();
                 }
-                _ => {}
+                _ => {
+                    self.traffic_debug_act(&key, &value, window, cx);
+                }
             },
             Action::Invoke(command, args) => self.request(&command, args, None, window, cx),
             Action::Dialog(kind, args) => self.open_dialog(&kind, args, window, cx),

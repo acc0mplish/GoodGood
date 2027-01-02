@@ -4015,13 +4015,62 @@ pub fn traffic_detail(
 
 pub fn start_traffic(
     state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
     port: u16,
 ) -> Result<goodgood_app::traffic::Status, String> {
+    let current = settings.get();
+    state
+        .traffic
+        .configure_breakpoints(&current.traffic_breakpoints);
     state
         .traffic
         .start(port)
         .map(|status| traffic_status(&state, status))
         .map_err(str::to_owned)
+}
+
+/// The editable payload of a flow waiting at a breakpoint.
+pub fn traffic_breakpoint_detail(
+    state: State<'_, AppState>,
+    id: u64,
+) -> Option<goodgood_app::traffic::BreakpointDetail> {
+    state.traffic.breakpoint_detail(id)
+}
+
+/// Resumes or aborts a pending breakpoint with the user's edits.
+pub fn resolve_traffic_breakpoint(
+    state: State<'_, AppState>,
+    id: u64,
+    resolve: goodgood_app::traffic::BreakpointResolve,
+) -> Result<(), String> {
+    state
+        .traffic
+        .resolve_breakpoint(id, resolve)
+        .map_err(str::to_owned)
+}
+
+/// Validates and stores breakpoint rules. Invalid rules are reported and the
+/// previous rules stay active. Returns the validation errors, empty on save.
+pub fn set_traffic_breakpoints(
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+    rules: serde_json::Value,
+) -> Result<Vec<goodgood_app::traffic::RuleError>, String> {
+    let array = rules.as_array().ok_or("invalidRules")?;
+    let (_, errors) = goodgood_app::traffic::parse_breakpoints(array);
+    if !errors.is_empty() {
+        return Ok(errors);
+    }
+    let stored: Vec<serde_json::Value> = array
+        .iter()
+        .take(goodgood_app::traffic::MAX_BREAKPOINT_RULES)
+        .cloned()
+        .collect();
+    state.traffic.configure_breakpoints(&stored);
+    settings
+        .update(|s| s.traffic_breakpoints = stored)
+        .map_err(|e| e.to_string())?;
+    Ok(errors)
 }
 
 pub fn stop_traffic(state: State<'_, AppState>) -> goodgood_app::traffic::Status {
